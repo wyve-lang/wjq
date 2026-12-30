@@ -2,7 +2,7 @@
 #import "regex.wyv"
 #import "look.wyv"
 
-// What works a filter out. Each part has its own file: values, text, parser, run, more, modules, lazy.
+// What works a filter out. Each part has its own file: values, text, parser, run, more, modules, lazy, owned.
 @interface Machine : Struct
 @property MutableArray<Byte> *bytes;
 @property MutableArray<Value> *cells;
@@ -50,6 +50,9 @@
 @property int code;
 @property int plainFrom;                     // a stretch of `bytes` that is known to hold only letters of one byte
 @property int plainTo;
+@property int longAt;                        // and one with others, or -1: how long it is, and how many bytes more than letters it has
+@property int longLen;
+@property int longMore;
 @property int deep;                          // how deep a comparison and the like are
 @property BOOL asksEqual;
 @property BOOL strict;                       // JSON is read, not a filter
@@ -73,6 +76,14 @@
 @property int bytesKept;
 @property BOOL mayTurn;                      // a function gets an array that nothing else has seen
 @property BOOL bareKeys;                     // and its keys are not in arrays of their own
+@property BOOL owning;                       // a pair is added to an object that nobody else has
+@property BOOL changed;                      // for `findOwned:`, as all of these: how each node was come by, 1 for owned and 2 for not,
+@property MutableArray<Byte> *reach;
+@property MutableArray<Byte> *rounds;        // whether what a `reduce` gives is owned after each round,
+@property MutableArray<Byte> *enters;        // what a function gets and gives,
+@property MutableArray<Byte> *leaves;
+@property MutableArray<Byte> *gets;          // and what each parameter of one does
+@property MutableArray<Byte> *gives;
 @property int filled;                        // the object that each input fills, or -1
 @property int filledFrom;                    // where the input is that filled it
 @property int filledTo;
@@ -114,6 +125,7 @@
 - (Value)get:(Value)key of:(Value)v;
 - (Value)set:(Value)key of:(Value)v to:(Value)x;
 - (Value)slice:(Value)v from:(Value)a to:(Value)b;
+- (int)moreIn:(Value)v;
 - (Value)plus:(Value)a and:(Value)b;
 - (Value)merge:(Value)a with:(Value)b;
 - (Value)binary:(int)op of:(Value)a and:(Value)b;
@@ -288,4 +300,11 @@
 - (int)line;
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
+@end
+
+@interface Machine (Owned)
+- (void)findOwned:(int)root;
+- (BOOL)visit:(int)n own:(BOOL)own deep:(int)deep;
+- (BOOL)isApart:(int)n deep:(int)deep;
+- (BOOL)isSimpleUpdate:(Node)d;
 @end

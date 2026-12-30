@@ -144,31 +144,34 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
         while (!self.broken && [self at:',' but:',']) { self.at += 1; int b = [self bound]; all = [self node:OComma a:all b:b c:0 d:0]; }
         return all;
     }
-    int a = [self postfixOnly];
+    int a = [self postfixOnly]; BOOL updated = NO, compared = NO;
     while (!self.broken) {
         [self space];
         if (self.at >= self.end) { break; }
         Byte c = self.bytes[self.at], d = self.at + 1 < self.end ? self.bytes[self.at + 1] : ' ', e = self.at + 2 < self.end ? self.bytes[self.at + 2] : ' ';
         if (c == '/' && d == '/' && e != '=') {
             if (least > 1) { break; }
-            self.at += 2; int b = [self operators:1]; a = [self node:OAlternative a:a b:b c:0 d:0]; continue;
+            self.at += 2; updated = NO; compared = NO; int b = [self operators:1]; a = [self node:OAlternative a:a b:b c:0 d:0]; continue;
         }
         if ((c == '=' && d != '=') || (c == '|' && d == '=') || ((c == '+' || c == '-' || c == '*' || c == '/' || c == '%') && d == '=') || (c == '/' && d == '/')) {
             if (least > 2) { break; }
-            self.at += c == '=' ? 1 : c == '/' && d == '/' ? 3 : 2;
-            int b = [self operators:1];
+            // `.a = .b // 1` is `(.a = .b) // 1`, and `.a = .b = 1` is nothing
+            if (updated) { return [self stop:@"something else was expected"]; }
+            self.at += c == '=' ? 1 : c == '/' && d == '/' ? 3 : 2; updated = YES;
+            int b = [self operators:3];
             a = [self node:OUpdate a:a b:b c:c == '/' && d == '/' ? '?' : (int)c d:0]; continue;
         }
         if (c == '=' || c == '!' || c == '<' || c == '>') {
             if (least > 5 || (c == '!' && d != '=')) { break; }
             int op = c == '=' ? 'e' : c == '!' ? 'n' : c == '<' ? (d == '=' ? 'l' : '<') : (d == '=' ? 'g' : '>');
-            self.at += d == '=' ? 2 : 1;
+            if (compared) { return [self stop:@"something else was expected"]; }
+            self.at += d == '=' ? 2 : 1; compared = YES;
             int b = [self operators:6]; a = [self node:OBinary a:a b:b c:op d:0]; continue;
         }
         if (c == '+' || c == '-') { if (least > 6) { break; } self.at += 1; int b = [self operators:7]; a = [self node:OBinary a:a b:b c:(int)c d:0]; continue; }
         if (c == '*' || c == '/' || c == '%') { if (least > 7) { break; } self.at += 1; int b = [self operators:8]; a = [self node:OBinary a:a b:b c:(int)c d:0]; continue; }
-        if (c == 'o' && least <= 3 && [self takeWord:@"or"]) { int b = [self operators:4]; a = [self node:OOr a:a b:b c:0 d:0]; continue; }
-        if (c == 'a' && least <= 4 && [self takeWord:@"and"]) { int b = [self operators:5]; a = [self node:OAnd a:a b:b c:0 d:0]; continue; }
+        if (c == 'o' && least <= 3 && [self takeWord:@"or"]) { compared = NO; int b = [self operators:4]; a = [self node:OOr a:a b:b c:0 d:0]; continue; }
+        if (c == 'a' && least <= 4 && [self takeWord:@"and"]) { compared = NO; int b = [self operators:5]; a = [self node:OAnd a:a b:b c:0 d:0]; continue; }
         break;
     }
     return a;

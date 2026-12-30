@@ -26,6 +26,7 @@ wyvec exe wjq.wyv -o wjq
 - A filter becomes a tree of nodes in which names are already resolved.
 - `eval` gives each result to what comes next. Whatever always has exactly one result is worked out by `one`, without that.
 - A value is 16 bytes. Strings, arrays and objects lie in a few long arrays that only grow, and are appended to in place when nobody has gone on from an older state.
+- In `.a += 1 | .b = 2` nobody else sees the object between the two. Such updates are found before the filter runs, and the second changes the object that the first made.
 - Files are read in pieces of 256 KB, and what is made for one input is given back before the next, so lines of JSON take about 3 MB, however many there are.
 - When a filter only looks at some of the fields of its input, only these become values, in one object that every input fills again. The rest is still checked. An input that is given on as it is, and is written the way jq writes, is copied.
 
@@ -38,6 +39,7 @@ python3 tests/suite.py ./wjq                 # jq's own tests
 python3 tests/pieces.py ./wjq                # large, broken and odd input
 python3 tests/fields.py ./wjq                # some fields of random input, and odd spellings
 python3 tests/groups.py ./wjq                # sorting, grouping and the like on many values
+python3 tests/owned.py ./wjq                 # random filters that change objects while older states are held
 ```
 
 ## License

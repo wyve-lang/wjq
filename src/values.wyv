@@ -24,7 +24,7 @@
     [self.slots removeObjectsInRange:MakeRange((UInteger)self.slotsKept, self.slots.count - (UInteger)self.slotsKept)];
     [self.bytes removeObjectsInRange:MakeRange((UInteger)self.bytesKept, self.bytes.count - (UInteger)self.bytesKept)];
     // what is remembered of texts that may be gone
-    self.pattern = (Value){VNone, 0, 0}; self.patternFlags = (Value){VNone, 0, 0}; self.plainFrom = 0; self.plainTo = 0; self.surroundings = (Value){VNull, 0, 0};
+    self.pattern = (Value){VNone, 0, 0}; self.patternFlags = (Value){VNone, 0, 0}; self.plainFrom = 0; self.plainTo = 0; self.longAt = -1; self.surroundings = (Value){VNull, 0, 0};
 }
 - (void)cutFound:(int)n { [self.found removeObjectsInRange:MakeRange((UInteger)n, self.found.count - (UInteger)n)]; }
 - (void)cutOut:(int)n { [self.out removeObjectsInRange:MakeRange((UInteger)n, self.out.count - (UInteger)n)]; }
@@ -96,7 +96,7 @@
             while (self.slots[start + (int)h] != 0) { h = (h + 1) & (UInteger)(size - 1); }
             self.slots[start + (int)h] = i + 1;
         }
-        index = (Value){size, 0, start};
+        index = (Value){size, index.len, start};
         self.cells[at - 2] = index;
         if (at <= self.cellsKept) { self.slotsKept = (int)self.slots.count; }     // that of an object which stays has to stay
     }
@@ -121,15 +121,17 @@
         for (int j = 0; j < n; j++) { Value x = self.cells[at + j]; if (j == 2 * i + 1) { x = v; } [self.cells addObject:x]; }
         return (Value){VObject, o.len, to};
     }
-    int to = at;
+    int to = at; BOOL stays = NO;
     if (o.x == 0 || self.cells[at - 1].len != 2 * o.len || 2 * o.len >= self.cells[at - 1].kind) {
         to = [self room:o.len < 4 ? 8 : 4 * o.len];
         for (int j = 0; j < 2 * o.len; j++) { self.cells[to + j] = self.cells[at + j]; }
-    } else if (self.cells[at - 2].kind != 0) {
+    } else { stays = YES; }
+    if (stays && self.cells[at - 2].kind != 0) {
         UInteger size = (UInteger)self.cells[at - 2].kind, h = [self hash:key] & (size - 1); int start = (int)self.cells[at - 2].x;
         while (self.slots[start + (int)h] != 0) { h = (h + 1) & (size - 1); }
         self.slots[start + (int)h] = o.len + 1;
     }
+    if (stays && !self.owning) { self.cells[at - 2].len = 1; }      // the older one lies here too
     self.cells[to + 2 * o.len] = key; self.cells[to + 2 * o.len + 1] = v; self.cells[to - 1].len = 2 * o.len + 2;
     return (Value){VObject, o.len + 1, to};
 }
@@ -289,6 +291,17 @@
     if (key.kind == VString) { return [self fail:[String stringWithFormat:@"Cannot index %@ with %@", [Machine nameOf:v.kind], [self shown:key]]]; }
     return [self fail:[String stringWithFormat:@"Cannot index %@ with %@", [Machine nameOf:v.kind], [self shown:key]]];
 }
+// How many more bytes than letters a string has. That of a long one is remembered, since a filter may ask again for each letter.
+- (int)moreIn:(Value)v
+{
+    int start = (int)v.x, more = 0;
+    if (start >= self.plainFrom && start + v.len <= self.plainTo) { return 0; }
+    if (start == self.longAt && v.len == self.longLen) { return self.longMore; }
+    for (int i = 0; i < v.len; i++) { more += ((int)self.bytes[start + i] & 0xC0) == 0x80 ? 1 : 0; }
+    if (v.len < 16) { return more; }
+    if (more == 0) { self.plainFrom = start; self.plainTo = start + v.len; } else { self.longAt = start; self.longLen = v.len; self.longMore = more; }
+    return more;
+}
 - (Value)slice:(Value)v from:(Value)a to:(Value)b
 {
     if (v.kind == VNull) { return v; }
@@ -298,11 +311,7 @@
     double n = v.len;
     if (v.kind == VString) {
         // the ends count letters, not bytes
-        int more = 0;
-        if (start < self.plainFrom || start + v.len > self.plainTo) {
-            for (int i = 0; i < v.len; i++) { if (((int)self.bytes[start + i] & 0xC0) == 0x80) { more += 1; } }
-            if (more == 0) { self.plainFrom = start; self.plainTo = start + v.len; }
-        }
+        int more = [self moreIn:v];
         plain = more == 0; n -= more;
     }
     double from = a.kind == VNull || a.x != a.x ? 0 : floor(a.x), to = b.kind == VNull || b.x != b.x ? n : ceil(b.x);

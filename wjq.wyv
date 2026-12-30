@@ -10,12 +10,13 @@
 #import "src/more.wyv"
 #import "src/modules.wyv"
 #import "src/lazy.wyv"
+#import "src/owned.wyv"
 
 int main(int argc, const char *argv[])
 {
     @autoreleasepool {
         Machine m = [Machine new];
-        m.unit = 2; m.last = -1;
+        m.unit = 2; m.last = -1; m.longAt = -1;
         MutableArray<String *> *files = [MutableArray array];
         String *filter = @""; BOOL has = NO, fromFile = NO, null = NO, slurp = NO, rawInput = NO, plain = NO, status = NO, stream = NO; int rest = 0;
         Value named = {VObject, 0, 0}, positional = {VArray, 0, 0};

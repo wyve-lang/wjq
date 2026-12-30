@@ -1,0 +1,130 @@
+#import "types.wyv"
+#import "regex.wyv"
+#import "look.wyv"
+#import "machine.wyv"
+
+// Which updates may write into the object they get. `.a += 1 | .b = 2` makes a new object once: nobody else has seen what the
+// first gave, so the second changes it. Two things have to hold. Here, before the filter runs, it is worked out from its form that
+// the input of an update is held by nobody else. And while it runs, the header of an object says whether an older value lies in the
+// same place, which is so after a pair was added at its end. All that is not known here counts as seen by others.
+
+@implementation Machine (Owned)
+// Can what `n` gives not be its input, nor have it in it?
+- (BOOL)isApart:(int)n deep:(int)deep
+{
+    if (n < 0 || deep > 40) { return NO; }
+    Node d = self.nodes[n];
+    switch (d.op) {
+        case OConst: case OVariable: return YES;
+        // something in it
+        case OField: return YES;
+        case OSlice: case OPipe: case ONegate: case OCollect: return [self isApart:d.a deep:deep + 1];
+        case OBinary: return [self isApart:d.a deep:deep + 1] && [self isApart:d.b deep:deep + 1];
+        case OIf: return [self isApart:d.b deep:deep + 1] && [self isApart:d.c deep:deep + 1];
+        case OObject: for (int i = 0; i < 2 * d.c; i++) { if (![self isApart:self.kids[d.b + i] deep:deep + 1]) { return NO; } } return YES;
+        case ONative: return d.a == (int)NLength || d.a == (int)NType || d.a == (int)NToString || d.a == (int)NToJson || d.a == (int)NKeys;
+        default: return NO;
+    }
+}
+// `.key op value`, with one value that is not the object itself
+- (BOOL)isSimpleUpdate:(Node)d
+{
+    Node l = self.nodes[d.a];
+    if (l.op != OField || self.nodes[l.a].op != OIdentity || self.nodes[l.b].op != OConst || self.nodes[l.b].v.kind != VString) { return NO; }
+    if (self.nodes[d.b].one == 0 || d.c == '?') { return NO; }
+    return d.c == '|' || [self isApart:d.b deep:0];
+}
+// Goes along `n`, whose input is held by nobody else if `own`. Is what it gives held by nobody else?
+- (BOOL)visit:(int)n own:(BOOL)own deep:(int)deep
+{
+    if (n < 0 || deep > 150) { return NO; }
+    self.reach[n] = (Byte)((int)self.reach[n] | (own ? 1 : 2));
+    Node d = self.nodes[n]; int next = deep + 1;
+    switch (d.op) {
+        case OIdentity: return own;
+        case OEmpty: return YES;
+        case OPipe: { BOOL a = [self visit:d.a own:own deep:next]; return [self visit:d.b own:a deep:next]; }
+        case OBind: {
+            [self visit:d.a own:NO deep:next];
+            return [self visit:d.b own:own && self.nodes[d.a].most != 0 && [self isApart:d.a deep:0] deep:next];
+        }
+        case OIf: {
+            [self visit:d.a own:NO deep:next]; BOOL still = own && self.nodes[d.a].most != 0;
+            BOOL a = [self visit:d.b own:still deep:next], b = [self visit:d.c own:still deep:next]; return a && b;
+        }
+        case OTry: {
+            if (d.d != 0) { return NO; }
+            BOOL a = [self visit:d.a own:own deep:next], b = d.b < 0 ? YES : [self visit:d.b own:NO deep:next]; return a && b;
+        }
+        case OComma: { BOOL a = [self visit:d.a own:NO deep:next], b = [self visit:d.b own:NO deep:next]; return a && b; }
+        case OCollect: [self visit:d.a own:NO deep:next]; return NO;
+        case OObject: {
+            BOOL all = YES;
+            for (int i = 0; i < 2 * d.c; i++) { int k = self.kids[d.b + i]; [self visit:k own:NO deep:next]; if (self.nodes[k].one == 0) { all = NO; } }
+            return all;
+        }
+        case OUpdate: [self visit:d.b own:NO deep:next]; return [self isSimpleUpdate:d];
+        case OReduce: {
+            [self visit:d.a own:NO deep:next]; BOOL start = [self visit:d.b own:NO deep:next];
+            BOOL round = start && self.nodes[d.c].most != 0 && self.rounds[n] != 0, out = [self visit:d.c own:round deep:next];
+            if (!out && self.rounds[n] != 0) { self.rounds[n] = 0; self.changed = YES; }
+            return round && out;
+        }
+        case OClosure: {
+            if ((self.functions[d.c / 32].dollars >> (d.c % 32) & 1) != 0) { return NO; }
+            if (!own && self.gets[d.c] != 0) { self.gets[d.c] = 0; self.changed = YES; }
+            return self.gives[d.c] != 0;
+        }
+        case OCall: {
+            Function f = self.functions[d.a];
+            if (!own && self.enters[d.a] != 0) { self.enters[d.a] = 0; self.changed = YES; }
+            for (int i = 0; i < d.c; i++) {
+                int id = d.a * 32 + MIN(i, 31), k = self.kids[d.b + i];
+                if ((f.dollars >> i & 1) != 0) { [self visit:k own:NO deep:next]; continue; }
+                BOOL out = [self visit:k own:self.gets[id] != 0 deep:next];
+                if (!out && self.gives[id] != 0) { self.gives[id] = 0; self.changed = YES; }
+            }
+            return self.leaves[d.a] != 0;
+        }
+        case OField: case OBinary: case OAnd: case OOr: case OAlternative: case OLimit:
+            [self visit:d.a own:NO deep:next]; [self visit:d.b own:NO deep:next]; return NO;
+        case OSlice: case OForeach:
+            [self visit:d.a own:NO deep:next]; if (d.b >= 0) { [self visit:d.b own:NO deep:next]; } if (d.c >= 0) { [self visit:d.c own:NO deep:next]; }
+            if (d.op == OForeach && d.d >= 0) { [self visit:d.d own:NO deep:next]; }
+            return NO;
+        case OIterate: case ONegate: case OLast: case OLabel: [self visit:d.a own:NO deep:next]; return NO;
+        case ONative: case ORange: for (int i = 0; i < d.c; i++) { [self visit:self.kids[d.b + i] own:NO deep:next]; } return d.op == ONative && d.a == (int)NError;
+        default: return NO;
+    }
+}
+- (void)findOwned:(int)root
+{
+    BOOL any = NO; int many = (int)self.nodes.count, functions = (int)self.functions.count;
+    for (Node d in self.nodes) { if (d.op == OUpdate) { any = YES; } }
+    if (!any) { return; }
+    // all is taken for held by nobody else, until something says that it is not
+    for (int i = 0; i < many; i++) { [self.reach addObject:(Byte)0]; [self.rounds addObject:(Byte)1]; }
+    for (int i = 0; i < functions; i++) { [self.enters addObject:(Byte)1]; [self.leaves addObject:(Byte)1]; for (int j = 0; j < 32; j++) { [self.gets addObject:(Byte)1]; [self.gives addObject:(Byte)1]; } }
+    self.changed = YES;
+    for (int turn = 0; self.changed; turn++) {
+        if (turn > 60) { return; }
+        self.changed = NO;
+        for (int i = 0; i < many; i++) { self.reach[i] = 0; }
+        [self visit:root own:YES deep:0];
+        for (int i = 0; i < functions; i++) {
+            BOOL out = [self visit:self.functions[i].body own:self.enters[i] != 0 deep:0];
+            if (!out && self.leaves[i] != 0) { self.leaves[i] = 0; self.changed = YES; }
+        }
+        // a call that was not come by may be made with anything
+        for (int i = 0; i < many; i++) {
+            Node d = self.nodes[i]; if (self.reach[i] == 1) { continue; }
+            if (d.op == OCall) {
+                if (self.enters[d.a] != 0) { self.enters[d.a] = 0; self.changed = YES; }
+                if (self.reach[i] == 0) { for (int j = 0; j < d.c; j++) { int id = d.a * 32 + MIN(j, 31); if (self.gives[id] != 0) { self.gives[id] = 0; self.changed = YES; } } }
+            }
+            if (d.op == OClosure && self.gets[d.c] != 0) { self.gets[d.c] = 0; self.changed = YES; }
+        }
+    }
+    for (int i = 0; i < many; i++) { Node d = self.nodes[i]; if (d.op == OUpdate && self.reach[i] == 1 && [self isSimpleUpdate:d]) { self.nodes[i].d = 1; } }
+}
+@end

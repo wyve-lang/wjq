@@ -254,6 +254,7 @@
                     Value x = [self arg:self.kids[d.b + 2 * i + 1] of:v env:env]; if (self.state != 0) { return none; }
                     o = [self put:x key:key in:o];
                 }
+                self.cells[(int)o.x - 2].len = 0;       // the states on the way to it are gone
                 return o;
             }
             case OReduce: {
@@ -289,6 +290,14 @@
             }
             case OUpdate: {
                 Value x = none;
+                if (d.d != 0 && v.kind == VObject && v.len > 0 && self.cells[(int)v.x - 2].len == 0) {
+                    Value key = self.nodes[self.nodes[d.a].b].v, old = {VNull, 0, 0}; int i = [self find:key in:v];
+                    if (i >= 0) { old = self.cells[(int)v.x + 2 * i + 1]; }
+                    x = [self kept:d.b of:d.c == '|' ? old : v env:env]; if (self.state != 0) { return none; }
+                    if (d.c != '|' && d.c != '=') { x = [self binary:d.c of:old and:x]; if (self.state != 0) { return none; } }
+                    if (i >= 0) { self.cells[(int)v.x + 2 * i + 1] = x; return v; }
+                    self.owning = YES; v = [self put:x key:key in:v]; self.owning = NO; return v;
+                }
                 if (d.c != '|') { x = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
                 int u = (int)self.upds.count;
                 [self.upds addObject:(Upd){d.c == '|' ? 0 : d.c == '=' ? 3 : 2, d.b, env, -1, d.c, x}];
@@ -957,7 +966,7 @@
             if (v.kind == VNull) { return [self number:0]; }
             if (v.kind == VNumber) { return v.x < 0 ? [self minus:v] : v; }
             if (v.kind != VString) { return [self fail:[String stringWithFormat:@"%@ has no length", [self shown:v]]]; }
-            { int n = 0; for (int i = 0; i < v.len; i++) { if (((int)self.bytes[at + i] & 0xC0) != 0x80) { n += 1; } } return [self number:n]; }
+            return [self number:v.len - [self moreIn:v]];
         case NUtf8Length: return v.kind == VString ? [self number:v.len] : [self fail:[String stringWithFormat:@"%@ only strings have UTF-8 byte length", [self shown:v]]];
         case NKeys: return [self keys:v sorted:YES];
         case NKeysUnsorted: return [self keys:v sorted:NO];
@@ -1189,7 +1198,7 @@
     [self space];
     if (self.at < self.end) { [self stop:@"something is left"]; }
     if (self.broken) { return NO; }
-    [self singles]; [self shorten];
+    [self singles]; [self shorten]; [self findOwned:root];
     self.argument = root;
     return YES;
 }
