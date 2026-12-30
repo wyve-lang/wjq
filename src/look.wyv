@@ -264,13 +264,16 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 // an object, bit 1 the one around it, and so on.
 + (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many
 {
+    // places are below 2^31 here, and once that is said no step has to be looked at for running over
+    if (n > 2147483647 || n < 8 || i > n) { return n; }
+    const UInteger last = n - 4;
     UInt64 kinds = 1, marks = 0; UInteger bad = n + 1, hit = many, start = 0; int level = 0; BOOL key = YES;
     for (;;) {
         if (key) {
             if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
             if (i >= n || b[i] != '"') { return bad; }
             UInteger quote = i; i += 1;
-            while (i + 4 <= n) {
+            while (i <= last) {
                 if (plainLetters[b[i]] == 0) { break; }
                 if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
                 if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
@@ -300,7 +303,7 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         Byte c = b[i]; if (level == 0) { start = i; marks = 0; }
         if (c == '"') {
             i += 1;
-            while (i + 4 <= n) {
+            while (i <= last) {
                 if (plainLetters[b[i]] == 0) { break; }
                 if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
                 if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
