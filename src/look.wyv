@@ -60,12 +60,15 @@
 + (UInteger)asIs:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 @bounds(b: n, to: room)
 + (void)copy:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n to:(Byte *)to room:(UInteger)room;
+@bounds(b: n)
++ (UInteger)comma:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 // One object after the other from `i` on, with nothing but blanks between them. Those for which what `ask` says does not hold are passed over.
 // Of the others what it asks for is written, on a line of its own if `lines`. Goes on as long as all that it meets is short and plain, and gives
 // the place of the first object that is not done. `told` gets how much of `to` is used, what the last value was, and where that object
 // ends, if it was looked through: then `spans` says where its values are.
+// In a `list` there is a `,` between them. If there is none behind one that is done, that is the place it gives, and `told` says so last.
 @bounds(b: n, keys: many, spans: many, to: room, told: four)
-+ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four;
++ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines list:(BOOL)list to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four;
 // The place after the value at `i` if it is written just as `write:indent:` would write it on one line, or more than `n`
 @bounds(b: n)
 + (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
@@ -400,10 +403,16 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     }
     return bad;
 }
-+ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four
+// Behind the `,` that comes next, or where it is not
++ (UInteger)comma:(const Byte *)b from:(UInteger)i count:(UInteger)n
 {
-    UInteger used = 0, over = 0; int last = -1;
-    if (wanted == 0 || wanted > many || four < 3 || room < 80) { return i; }
+    UInteger at = i; while (at < n && (b[at] == ' ' || b[at] == '\n')) { at += 1; }
+    return at < n && b[at] == ',' ? at + 1 : i;
+}
++ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines list:(BOOL)list to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four
+{
+    UInteger used = 0, over = 0; int last = -1, behind = 0;
+    if (wanted == 0 || wanted > many || four < 4 || room < 80) { return i; }
     while (i < n) {
         if (b[i] == '\n' || b[i] == ' ') { i += 1; continue; }
         if (b[i] != '{' || used > room - 80) { break; }
@@ -416,7 +425,11 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
             if (span >> 62 != 1 || till - from > 9) { break; }
             double x = (double)[Look few:b from:from to:till count:n];
             BOOL is = ask.op == '<' ? x < ask.limit : ask.op == '>' ? x > ask.limit : ask.op == 'l' ? x <= ask.limit : ask.op == 'g' ? x >= ask.limit : ask.op == 'e' ? x == ask.limit : x != ask.limit;
-            if (!is) { i = over; over = 0; continue; }
+            if (!is) {
+                i = over; over = 0;
+                if (list) { i = [Look comma:b from:i count:n]; if (i >= n || b[i - 1] != ',') { behind = 1; break; } }
+                continue;
+            }
         }
         if (ask.give == -2) { break; }
         if (ask.give == -1) {
@@ -446,8 +459,9 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         } else { break; }
         if (lines) { to[used] = '\n'; used += 1; }
         i = over; over = 0;
+        if (list) { i = [Look comma:b from:i count:n]; if (i >= n || b[i - 1] != ',') { behind = 1; break; } }
     }
-    told[0] = (int)used; told[1] = last; told[2] = (int)over;
+    told[0] = (int)used; told[1] = last; told[2] = (int)over; told[3] = behind;
     return i;
 }
 // As `value:`, with the way for what most values are, a short text or a whole number, in place.

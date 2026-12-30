@@ -17,11 +17,14 @@ cs=[]
 for _ in range(N):
     odd=r.random()<.4; k=lambda: r.choice(['.a','.b','.id','.["é"]','.k1','.[""]'])
     t=r.choice(["\n","\n","\n"," ","","\n\n","\r\n"]).join(o() if r.random()<.97 else v() for _ in range(r.choice([1,5,40,300])))
+    arr=r.random()<.35
+    if arr: t=r.choice(["\n",""," "]).join(r.choice(["["," [ ","[\n"])+r.choice([",",",",", "," , ","\n,","\t,\r\n"]).join(o() if r.random()<.98 else v() for _ in range(r.choice([0,1,5,40,300])))+r.choice(["]"," ]","\n]"]) for _ in range(r.choice([1,1,3])))
     if r.random()<.2: i=r.randrange(len(t)); t=t[:i]+r.choice(["}","{",'"',",","x",""])+t[i+1:]
     p="%s %s %s"%(k(),r.choice(["<",">","<=",">=","==","!="]),r.choice(["5","4","0","-0","5.5","-3","1e1","123456789","12345678901234567890",'"x"',"null","nan"]))
     if r.random()<.15: p="5 < "+k()
     g=r.choice([k(),k(),".","{a,b}","[.a,.id]","empty","1",".a+1?","select(.b)",".a,.b"])
     f=r.choice([k(),f"select({p}) | {g}",f"select({p}) | {g}",f"select({p})",f"if {p} then {g} else empty end",f"select({p}|not)|{g}"])
+    if arr: f=r.choice([".[] | ",".[] | ",".[]? | "])+(f if "," not in f else "("+f+")")
     cs.append(([r.choice(["-c","-c","-c","-r","-cr","-cj","-cS","-ca","-ce",".","--tab"])]+[f],t.encode()))
     if cs[-1][0][0]==".": cs[-1][0].pop(0)
 def one(c): return [(lambda p:(p.returncode,p.stdout,p.stderr.replace(b"wjq: ",b"jq: ")[:90]))(subprocess.run([w,*c[0]],input=c[1],capture_output=True,timeout=30)) for w in ("jq",W)]

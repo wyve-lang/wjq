@@ -264,12 +264,22 @@
 {
     [self skip];
     int start = self.inputAt, end = self.inputEnd, mark = (int)self.out.count, last = self.last, after = 0; Node d = self.nodes[self.argument]; int f = d.b; BOOL few = self.nodes[f].most != 0, good = NO;
+    Ask ask = [self ask:f]; BOOL quick = ask.test >= 0 || ask.give > -2; Byte line[4096]; UInt64 spans[16] = {0};
     if (start >= end || self.bytes[start] != '[') { return -1; }
     self.inputAt = start + 1; [self skip]; self.holding = YES;
     if (self.inputAt < end && self.bytes[self.inputAt] == ']') { self.inputAt += 1; self.holding = NO; return 0; }
     for (;;) {
-        if (after == 0) {
-            Value v = [self readWanted]; if (self.state != 0) { break; }
+        int told[4] = {0};
+        if (after == 0 && quick) {
+            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)end mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count ask:ask raw:self.raw lines:!self.joined list:YES to:line room:4096 told:told size:4];
+            self.inputAt = (int)i;
+            if (told[1] >= 0) { [self out:line many:(UInteger)told[0]]; self.last = told[1]; if (told[2] == 0 && told[3] == 0 && told[0] > 4000) { continue; } }
+        }
+        if (told[3] != 0) {
+            // its last element is done
+        } else if (after == 0) {
+            [self skip];
+            Value v = told[2] > 0 ? [self take:spans from:self.inputAt to:told[2]] : [self readWanted]; if (self.state != 0) { break; }
             int at = self.inputAt;
             if (few) { Value x = [self kept:f of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self print:x]; } }
             else { [self eval:f of:v at:(Value){VNone, 0, 0} env:env then:print]; }
@@ -299,12 +309,12 @@
     if (k == 0 || k > line.count) { return; }
     UInteger was = self.out.count; [self.out addObjectsFromArray:line];
     [self.out removeObjectsInRange:MakeRange(was + k, line.count - k)];
-    if (self.out.count > 60000) { [self flush]; }
+    if (self.out.count > 60000 && !self.holding) { [self flush]; }
 }
 // Whether the filter is `.k`, or begins with `select(.k < 5)`, which the parser makes an `if` of. `usesOf:` has given a `d` to the keys of the input.
-- (Ask)ask
+- (Ask)ask:(int)n
 {
-    Ask ask = {.test = -1, .op = 0, .limit = 0, .give = -2}; Node d = self.nodes[self.argument];
+    Ask ask = {.test = -1, .op = 0, .limit = 0, .give = -2}; Node d = self.nodes[n];
     if (self.wantedKeys.count != 16 || self.wanted.count == 0 || self.wanted.count > 16 || self.ascii) { return ask; }
     if (d.op == OField) { if (d.d > 0) { ask.give = d.d - 1; } return ask; }
     if (d.op != OIf || self.nodes[d.a].op != OBinary || self.nodes[d.c].op != OEmpty) { return ask; }
@@ -320,12 +330,12 @@
 - (BOOL)rows:(int)env
 {
     Byte line[4096]; UInteger used = 0; BOOL any = NO; Node top = self.nodes[self.argument]; int filled = self.filled, cell = top.op == OField && top.d > 0 ? filled + 2 * top.d - 1 : -1;
-    Ask ask = [self ask]; BOOL quick = ask.test >= 0 || ask.give > -2; UInt64 spans[16] = {0};
+    Ask ask = [self ask:self.argument]; BOOL quick = ask.test >= 0 || ask.give > -2; UInt64 spans[16] = {0};
     while (self.inputAt < self.inputEnd) {
-        int told[3] = {0};
+        int told[4] = {0};
         if (quick) {
             [self out:line many:used]; used = 0;
-            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)self.inputEnd mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count ask:ask raw:self.raw lines:!self.joined to:line room:4096 told:told size:3];
+            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)self.inputEnd mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count ask:ask raw:self.raw lines:!self.joined list:NO to:line room:4096 told:told size:4];
             if ((int)i > self.inputAt) { any = YES; self.inputAt = (int)i; }
             if (told[1] >= 0) { used = (UInteger)told[0]; self.last = told[1]; }
             if (self.inputAt >= self.inputEnd) { break; }
