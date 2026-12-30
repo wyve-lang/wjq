@@ -157,6 +157,7 @@
 - (void)again:(int)at count:(int)n;
 - (void)skip;
 - (Value)read:(int)deep;
+- (Value)numbers;
 - (String *)whatIsWrongFrom:(int)from to:(int)to;
 - (String *)wrongWordFrom:(int)from to:(int)to;
 - (Value)readString;
