@@ -29,7 +29,7 @@ int main(int argc, const char *argv[])
                 if (two) {
                     if (i + 2 >= argc) { [m complain:[String stringWithFormat:@"wjq: %@ takes two parameters\n", a]]; return 2; }
                     Value key = [m text:argv[i + 1]], x = {VNull, 0, 0}; String *given = argv[i + 2]; i += 2;
-                    if ([a isEqualToString:@"--slurpfile"] || [a isEqualToString:@"--rawfile"]) { Result<String *> *file = [String stringWithContentsOfFile:given]; if (!file.ok) { [m complain:[String stringWithFormat:@"wjq: cannot read %@\n", given]]; return 2; } x = [m text:file.value]; } else { x = [m text:given]; }
+                    if ([a isEqualToString:@"--slurpfile"] || [a isEqualToString:@"--rawfile"]) { Result<String *> *file = [String stringWithContentsOfFile:given]; if (!file.ok) { [m complain:[String stringWithFormat:@"wjq: cannot read %@\n", given]]; return 2; } x = [m letters:file.value]; } else { x = [m letters:given]; }
                     if ([a isEqualToString:@"--argjson"] || [a isEqualToString:@"--slurpfile"]) {
                         m.inputAt = (int)x.x; m.inputEnd = m.inputAt + x.len; Value all = {VArray, 0, 0};
                         for (;;) { [m skip]; if (m.inputAt >= m.inputEnd || m.state != 0) { break; } Value one = [m read:0]; all = [m append:all item:one]; }
@@ -78,7 +78,7 @@ int main(int argc, const char *argv[])
                 }
             } else if (!has) { filter = a; has = YES; }
             else if (rest > 0) {
-                Value x = [m text:a];
+                Value x = [m letters:a];
                 if (rest == 2) { m.inputAt = (int)x.x; m.inputEnd = m.inputAt + x.len; x = [m read:0]; if (m.state != 0) { [m complain:@"wjq: invalid JSON text passed to --jsonargs\n"]; return 2; } }
                 positional = [m append:positional item:x];
             }
@@ -102,7 +102,7 @@ int main(int argc, const char *argv[])
         BOOL pieces = !null && !slurp && !rawInput, more = NO;
         for (Node d in m.nodes) { if (d.op == OInputs || (d.op == ONative && d.a == (int)NInput)) { pieces = NO; more = YES; } }
         m.inputStart = start; m.inputAt = start; m.file = files.count == 0 ? 0 : -1; m.ended = null && files.count == 0 && !more;
-        m.fileNames = files; m.byLine = rawInput && !slurp; m.linesAt = start; m.counted = files.count == 0; if (files.count == 0 && !m.ended) { [m.fileAt addObject:start]; [m.linesBefore addObject:0]; }
+        m.fileNames = files; m.byLine = rawInput && !slurp; m.isRaw = rawInput; m.linesAt = start; m.mendedTo = start; m.counted = files.count == 0; if (files.count == 0 && !m.ended) { [m.fileAt addObject:start]; [m.linesBefore addObject:0]; }
         if (![m fill:pieces ? 262144 : 2147483647 from:files]) { [m complain:@"wjq: error: Could not read the input\n"]; return 2; }
         m.inputAt = start; m.inputEnd = (int)m.bytes.count;
         if (m.inputEnd - start >= 3 && m.bytes[start] == 0xEF && m.bytes[start + 1] == 0xBB && m.bytes[start + 2] == 0xBF) { m.inputAt += 3; }

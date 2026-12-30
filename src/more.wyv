@@ -421,17 +421,19 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
     self.surroundings = o; return o;
 }
 // A text made of bytes that may be no letters; what is none becomes U+FFFD.
+- (Value)letters:(String *)s
+{
+    if ([Look high:s.bytes count:s.length] == s.length) { return [self text:s]; }
+    MutableArray<Byte> *raw = [MutableArray array]; for (UInteger i = 0; i < s.length; i++) { [raw addObject:s.bytes[i]]; }
+    return [self lettersOf:raw];
+}
 - (Value)lettersOf:(MutableArray<Byte> *)raw
 {
-    int at = (int)self.bytes.count, n = (int)raw.count, i = 0;
+    int at = (int)self.bytes.count; UInteger i = 0, n = raw.count;
     while (i < n) {
-        int c = (int)raw[i], more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : -1, k = 1;
-        if (more < 0) { [self letter:0xFFFD]; i += 1; continue; }
-        while (k <= more && i + k < n && ((int)raw[i + k] & 0xC0) == 0x80) { k += 1; }
-        BOOL good = k == more + 1;
-        if (good && more >= 2) { int d = (int)raw[i + 1]; if ((c == 0xE0 && d < 0xA0) || (c == 0xED && d >= 0xA0) || (c == 0xF0 && d < 0x90) || (c == 0xF4 && d >= 0x90)) { good = NO; } }
-        if (good) { for (int j = 0; j < k; j++) { [self.bytes addObject:raw[i + j]]; } } else { [self letter:0xFFFD]; }
-        i += k;
+        int k = [Look letter:raw at:i count:n stop:-1];
+        if (k > 0) { for (UInteger j = 0; j < (UInteger)k; j++) { [self.bytes addObject:raw[i + j]]; } i += (UInteger)k; }
+        else { [self letter:0xFFFD]; i = k == 0 ? n : i + (UInteger)-k; }
     }
     return (Value){VString, (int)self.bytes.count - at, at};
 }
@@ -545,7 +547,7 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
             if (v.kind == VString) { [self complain:[self plain:v]]; } else { Value s = [self json:v]; [self complain:[String stringWithFormat:@"%@\n", [self plain:s]]]; }
             self.state = 5; self.code = (int)fmax(0, fmin(a.x, 255)); return null;
         }
-        case NDebug: { Value s = [self json:v]; [self complain:[String stringWithFormat:@"[\"DEBUG:\",%@]\n", [self plain:s]]]; return v; }
+        case NDebug: { Value s = [self asPrinted:v]; [self complain:[String stringWithFormat:@"[\"DEBUG:\",%@]\n", [self plain:s]]]; return v; }
         case NStderr: { Value s = v.kind == VString ? v : [self json:v]; [self complain:[self plain:s]]; return v; }
         case NInputLine: return [self number:self.fileAt.count == 0 || self.inputAt == self.inputStart ? 0 : [self line]];
         case NNothing:

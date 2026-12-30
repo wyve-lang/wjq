@@ -6,6 +6,16 @@
 // Where the first letter is that means something in a string, or cannot be in one: many at a time
 @bounds(b: n) @scan(require, near)
 + (UInteger)stop:(const Byte *)b count:(UInteger)n;
+// Where the first one is that is no ASCII
+@bounds(b: n) @scan(require)
++ (UInteger)high:(const Byte *)b count:(UInteger)n;
+// How long the letter at `i` is, or, if it is none, minus how many bytes stand for one that is not there; 0 if that depends on what comes
+// behind `n`. If a text ends, with a `stop`, before a letter could be whole, jq takes all up to there for one.
+@bounds(b: n)
++ (int)letter:(const Byte *)b at:(UInteger)i count:(UInteger)n stop:(int)stop;
+// The same for what is not written as it is
+@bounds(b: n) @scan(require, near)
++ (UInteger)change:(const Byte *)b count:(UInteger)n;
 @bounds(b: n)
 + (UInteger)plain:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 @bounds(b: n)
@@ -68,6 +78,29 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 {
     while (i < n && b[i] <= 32 && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t' || b[i] == '\r')) { i += 1; }
     return i;
+}
++ (UInteger)high:(const Byte *)b count:(UInteger)n
+{
+    for (UInteger i = 0; i < n; i++) { if (b[i] >= 128) { return i; } }
+    return n;
+}
++ (int)letter:(const Byte *)b at:(UInteger)i count:(UInteger)n stop:(int)stop
+{
+    if (i >= n) { return 0; }
+    int c = (int)b[i], more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : -1; UInteger k = 1;
+    if (more < 0) { return -1; }
+    while (k <= (UInteger)more && i + k < n && ((int)b[i + k] & 0xC0) == 0x80) { k += 1; }
+    if (k <= (UInteger)more) {
+        for (UInteger j = 1; j <= (UInteger)more; j++) { if (i + j >= n) { return 0; } if ((int)b[i + j] == stop) { return -(int)j; } }
+        return -(int)k;
+    }
+    if (more >= 2) { int d = (int)b[i + 1]; if ((c == 0xE0 && d < 0xA0) || (c == 0xED && d >= 0xA0) || (c == 0xF0 && d < 0x90) || (c == 0xF4 && d >= 0x90)) { return -(int)k; } }
+    return (int)k;
+}
++ (UInteger)change:(const Byte *)b count:(UInteger)n
+{
+    for (UInteger i = 0; i < n; i++) { if (b[i] == '"' || b[i] == '\\' || b[i] < 32 || b[i] >= 127) { return i; } }
+    return n;
 }
 + (UInteger)stop:(const Byte *)b count:(UInteger)n
 {
@@ -217,7 +250,8 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 + (UInteger)exactString:(const Byte *)b from:(UInteger)i count:(UInteger)n
 {
     for (;;) {
-        while (i < n && exactLetters[b[i]] != 0) { i += 1; }
+        if (@available(x86_64, tested)) { if (i < n) { i += [Look change:b + i count:n - i]; } }
+        else { while (i < n && exactLetters[b[i]] != 0) { i += 1; } }
         if (i + 1 >= n) { return n + 1; }
         if (b[i] == '"') { return i + 1; }
         if (b[i] != '\\') { return n + 1; }

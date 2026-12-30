@@ -142,12 +142,14 @@
         if (n < 65536) { for (int i = (int)n; i < 65536; i++) { buffer[i] = 0; } }
         if (self.counted) { int lines = 0; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } self.allLines += lines; }
         self.fileRead += n;
+        if (!self.odd && [Look high:buffer count:65536] < 65536) { self.odd = YES; }
         if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; }
         else {
             UInteger was = self.bytes.count + (UInteger)n; [self.bytes addObjectsFromArray:buffer]; [self.bytes removeObjectsInRange:MakeRange(was, (UInteger)(65536 - n))];
         }
         got += (int)n;
     }
+    if (self.odd) { [self mend]; } else { self.mendedTo = (int)self.bytes.count; }
     self.inputEnd = (int)self.bytes.count; self.bytesKept = self.inputEnd;
     return YES;
 }
@@ -156,6 +158,30 @@
     int n = 0;
     for (int i = from; i < to; i++) { n += b[i] == '\n' ? 1 : 0; }
     return n;
+}
+// What was read and is no letter becomes U+FFFD. A letter that may go on in the next piece is looked at with that.
+- (void)mend
+{
+    UInteger i = (UInteger)self.mendedTo, n = self.bytes.count; int k = 1, stop = self.byLine ? 10 : self.isRaw ? -1 : 34;
+    while (i < n) { k = [Look letter:self.bytes at:i count:n stop:stop]; if (k <= 0) { break; } i += (UInteger)k; }
+    if (i < n && (k < 0 || self.ended)) {
+        MutableArray<Byte> *rest = [MutableArray array]; int first = (int)i;
+        for (UInteger j = i; j < n; j++) { [rest addObject:self.bytes[j]]; }
+        [self.bytes removeObjectsInRange:MakeRange(i, n - i)];
+        UInteger at = 0, all = rest.count, file = 0;
+        while (file < self.fileAt.count && self.fileAt[file] <= first) { file += 1; }
+        while (at < all) {
+            k = [Look letter:rest at:at count:all stop:stop]; if (k == 0 && !self.ended) { break; }
+            // a file begins somewhere else now
+            while (file < self.fileAt.count && self.fileAt[file] <= first + (int)at) { self.fileAt[file] = (int)self.bytes.count; file += 1; }
+            if (k > 0) { for (UInteger j = 0; j < (UInteger)k; j++) { [self.bytes addObject:rest[at + j]]; } at += (UInteger)k; }
+            else { [self letter:0xFFFD]; at = k == 0 ? all : at + (UInteger)-k; }
+        }
+        i = self.bytes.count;
+        while (file < self.fileAt.count) { self.fileAt[file] += (int)i - first - (int)at; file += 1; }
+        for (UInteger j = at; j < all; j++) { [self.bytes addObject:rest[j]]; }
+    }
+    self.mendedTo = (int)i; self.odd = i < self.bytes.count;
 }
 // Of the first `most` bytes of a file
 + (int)linesOf:(String *)path upTo:(Int64)most
@@ -213,7 +239,7 @@
     while (last > to && self.bytes[last - 1] != '\n') { last -= 1; }
     int column = last > to ? 0 : self.goneColumns;
     for (int i = last; i < from; i++) { if (((int)self.bytes[i] & 0xC0) != 0x80) { column += 1; } }
-    self.goneLines = lines; self.goneColumns = column;
+    self.goneLines = lines; self.goneColumns = column; self.mendedTo -= from - to;
     for (int i = 0; i < n; i++) { self.bytes[to + i] = self.bytes[from + i]; }
     [self.bytes removeObjectsInRange:MakeRange((UInteger)(to + n), self.bytes.count - (UInteger)(to + n))];
     self.inputAt = to; self.inputEnd = to + n; self.bytesKept = to + n; self.noLineTo = to; self.linesAt = to;

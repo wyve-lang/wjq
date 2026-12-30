@@ -250,9 +250,16 @@
         UInteger k = v.kind == VNumber ? [Look spell:(UInt32)v.x to:piece at:0 room:64] : [Look quote:self.bytes from:(UInteger)[Machine place:v] many:(UInteger)v.len count:self.bytes.count to:piece at:0 room:64];
         if (k > 0) { [self add:piece many:k]; return (Value){VString, (int)k, place}; }
     }
-    // `-a` is for what goes out only
-    int from = (int)self.out.count, at = (int)self.bytes.count; BOOL ascii = self.ascii;
-    self.ascii = NO; [self write:v indent:-1]; self.ascii = ascii;
+    // `-a` and `-S` are for what goes out only
+    BOOL ascii = self.ascii, sorted = self.sorted;
+    self.ascii = NO; self.sorted = NO; Value s = [self asPrinted:v]; self.ascii = ascii; self.sorted = sorted;
+    return s;
+}
+// `v` as it would be printed on one line
+- (Value)asPrinted:(Value)v
+{
+    int from = (int)self.out.count, at = (int)self.bytes.count;
+    [self write:v indent:-1];
     int n = (int)self.out.count - from;
     for (int i = 0; i < n; i += 64) {
         Byte piece[64]; int k = MIN(64, n - i);

@@ -36,6 +36,9 @@
 @property int inputStart;
 @property int linesAt;                       // up to where the lines of the file were counted, and how many there were
 @property int lines;
+@property BOOL isRaw;                        // is all of the input one text?
+@property int mendedTo;                      // up to here all that was read is letters
+@property BOOL odd;                          // may there be bytes behind it that are none?
 @property int allLines;                      // of all that was read, if `counted`
 @property BOOL counted;                      // else nobody has asked for a line yet, and all files can be read once more
 @property Int64 fileRead;                    // how many bytes of the last file
@@ -155,6 +158,7 @@
 - (BOOL)writeFlat:(Value)v;
 - (void)piece:(Array<Byte> *)piece many:(UInteger)k;
 - (Value)json:(Value)v;
+- (Value)asPrinted:(Value)v;
 - (void)add:(Array<Byte> *)piece many:(UInteger)k;
 - (void)again:(int)at count:(int)n;
 - (void)skip;
@@ -278,6 +282,8 @@
 - (Value)date:(Value)v format:(Value)format;
 - (Value)parse:(Value)v format:(Value)format;
 - (Value)environment;
+- (Value)letters:(String *)s;
+- (Value)lettersOf:(MutableArray<Byte> *)raw;
 - (Value)decode:(int)f of:(Value)v;
 - (Value)pieceFrom:(int)from to:(int)to first:(int)first text:(Value)v;
 - (int)digitsAt:(int)i end:(int)end most:(int)most;
@@ -290,7 +296,6 @@
 - (void)digits:(Int64)n wide:(int)wide with:(Byte)fill;
 - (int)week:(Value)v year:(BOOL)year;
 - (void)write:(Value)v date:(Value)format;
-- (Value)lettersOf:(MutableArray<Byte> *)raw;
 @end
 
 @interface Machine (Modules)
@@ -323,6 +328,7 @@
 + (int)lines:(Array<Byte> *)b from:(int)from to:(int)to;
 + (int)linesOf:(String *)path upTo:(Int64)most;
 - (void)count;
+- (void)mend;
 - (int)line;
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
