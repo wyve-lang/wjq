@@ -969,7 +969,18 @@
 }
 - (Value)flat:(Value)v deep:(double)deep into:(int)from
 {
-    for (int i = 0; i < v.len; i++) { Value x = [self slot:v at:i]; if (x.kind == VArray && deep > 0) { [self flat:x deep:deep - 1 into:from]; } else { [self find:x]; } }
+    // To jq a depth such as 1.5 has no end. In `open` are the arrays it is in the middle of: `x` is where the next item is, and `len` how many are left
+    MutableArray<Value> *open = [MutableArray array]; int at = (int)v.x, left = v.len, most = deep < 1e9 && deep == trunc(deep) ? (int)deep : 1000000000;
+    for (;;) {
+        while (left > 0) {
+            Value x = self.cells[at]; at += 1; left -= 1;
+            if (x.kind != VArray || (int)open.count >= most) { [self find:x]; continue; }
+            if (left > 0) { [open addObject:(Value){VArray, left, at}]; } else if (open.count == 0 || most < 1000000000) { [open addObject:(Value){VArray, 0, at}]; }
+            at = (int)x.x; left = x.len;
+        }
+        if (open.count == 0) { return v; }
+        Value top = open[open.count - 1]; [open removeLastObject]; at = (int)top.x; left = top.len;
+    }
     return v;
 }
 // Is something in it that more than 10000 arrays and objects are around?
