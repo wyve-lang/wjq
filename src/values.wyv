@@ -48,7 +48,11 @@
     [self.cells addObject:(Value){0, 0, 0}];
     [self.cells addObject:(Value){n, n, 0}];
     int at = (int)self.cells.count;
-    if (from == 0) { [self.cells addObjectsFromArray:self.found]; } else { for (int i = 0; i < n; i++) { [self.cells addObject:self.found[from + i]]; } }
+    // by way of a piece: where one array is read while another of the same kind grows, neither may grow where it is
+    int whole = n < 8 ? 0 : n;
+    for (int i = 0; i < whole; i += 64) { Value piece[64]; int many = MIN(64, n - i); for (int j = 0; j < many; j++) { piece[j] = self.found[from + i + j]; } [self.cells addObjectsFromArray:piece]; }
+    if (whole > 0) { [self.cells removeObjectsInRange:MakeRange((UInteger)(at + n), self.cells.count - (UInteger)(at + n))]; }
+    for (int i = whole; i < n; i++) { [self.cells addObject:self.found[from + i]]; }
     [self cutFound:from];
     return (Value){VArray, n, at};
 }

@@ -264,7 +264,7 @@
         if (self.state == 1) {
             if (self.wrong.kind == VString) { [self complain:[String stringWithFormat:@"wjq: error (at %@): %@\n", [self place], [self plain:self.wrong]]]; }
             else { Value s = [self json:self.wrong]; [self complain:[String stringWithFormat:@"wjq: error (at %@) (not a string): %@\n", [self place], [self plain:s]]]; }
-            code = 5;
+            code = 5; self.last = -1;       // for `-e` it is as if nothing had come out so far
         } else { code = 0; }
         self.state = 0;
         if (once) { break; }
