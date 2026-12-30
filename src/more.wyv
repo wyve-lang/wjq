@@ -1,0 +1,539 @@
+#import "types.wyv"
+#import "regex.wyv"
+#import "machine.wyv"
+
+// What the C library knows: mathematics, so that the last digit is the one jq gives, local time, the environment and standard error
+@interface C : CLibrary
+@link("m")
+@symbol("acos") + (double)acos:(double)x;
+@symbol("acosh") + (double)acosh:(double)x;
+@symbol("asin") + (double)asin:(double)x;
+@symbol("asinh") + (double)asinh:(double)x;
+@symbol("atan") + (double)atan:(double)x;
+@symbol("atanh") + (double)atanh:(double)x;
+@symbol("cbrt") + (double)cbrt:(double)x;
+@symbol("cos") + (double)cos:(double)x;
+@symbol("cosh") + (double)cosh:(double)x;
+@symbol("erf") + (double)erf:(double)x;
+@symbol("erfc") + (double)erfc:(double)x;
+@symbol("exp") + (double)exp:(double)x;
+@symbol("exp2") + (double)exp2:(double)x;
+@symbol("expm1") + (double)expm1:(double)x;
+@symbol("j0") + (double)j0:(double)x;
+@symbol("j1") + (double)j1:(double)x;
+@symbol("lgamma") + (double)lgamma:(double)x;
+@symbol("log") + (double)log:(double)x;
+@symbol("log10") + (double)log10:(double)x;
+@symbol("log1p") + (double)log1p:(double)x;
+@symbol("log2") + (double)log2:(double)x;
+@symbol("logb") + (double)logb:(double)x;
+@symbol("rint") + (double)rint:(double)x;
+@symbol("sin") + (double)sin:(double)x;
+@symbol("sinh") + (double)sinh:(double)x;
+@symbol("tan") + (double)tan:(double)x;
+@symbol("tanh") + (double)tanh:(double)x;
+@symbol("tgamma") + (double)tgamma:(double)x;
+@symbol("y0") + (double)y0:(double)x;
+@symbol("y1") + (double)y1:(double)x;
+@symbol("pow") + (double)pow:(double)x by:(double)y;
+@symbol("atan2") + (double)atan2:(double)x by:(double)y;
+@symbol("fdim") + (double)fdim:(double)x by:(double)y;
+@symbol("fmod") + (double)fmod:(double)x by:(double)y;
+@symbol("hypot") + (double)hypot:(double)x by:(double)y;
+@symbol("nextafter") + (double)nextafter:(double)x by:(double)y;
+@symbol("remainder") + (double)remainder:(double)x by:(double)y;
+@symbol("ldexp") + (double)ldexp:(double)x by:(int)y;
+@symbol("jn") + (double)jn:(int)n of:(double)x;
+@symbol("yn") + (double)yn:(int)n of:(double)x;
+// C takes no notice of a last argument that it does not know: here it says how long an array is
+@symbol("frexp") @bounds(exponent: count) + (double)frexp:(double)x into:(int *)exponent count:(UInteger)count;
+@symbol("write") @bounds(bytes: count) + (Int64)file:(int)file write:(const Byte *)bytes count:(UInteger)count;
+@symbol("localtime_r") @bounds(seconds: count, fields: count) + (UInteger)localTime:(const Int64 *)seconds into:(int *)fields count:(UInteger)count;
+@symbol("mktime") @bounds(fields: count) + (Int64)time:(int *)fields count:(UInteger)count;
+@symbol("strftime") @bounds(text: most, fields: count) + (UInteger)format:(Byte *)text most:(UInteger)most with:(String *)format of:(const int *)fields count:(UInteger)count;
+@symbol("dlsym") + (UInteger)library:(Int64)library find:(String *)name;
+@symbol("strlen") + (UInteger)length:(UInteger)address;
+@symbol("memcpy") @bounds(to: count) + (UInteger)copy:(Byte *)to from:(UInteger)address count:(UInteger)count;
+@symbol("memcpy") @bounds(to: count) + (UInteger)word:(UInt64 *)to from:(UInteger)address count:(UInteger)count;
+@end
+
+static String *const dayNames[] = {@"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday"};
+static String *const monthNames[] = {@"January", @"February", @"March", @"April", @"May", @"June", @"July", @"August", @"September", @"October", @"November", @"December"};
+
+@implementation Machine (More)
+- (void)complain:(String *)message
+{
+    [self flush];
+    MutableArray<Byte> *all = [MutableArray array];
+    for (Byte c in message) { [all addObject:c]; }
+    if (all.count > 0) { [C file:2 write:all count:all.count]; }
+}
+- (Value)math:(int)f of:(double)x
+{
+    double y = 0;
+    switch (f) {
+        case 0: y = [C acos:x]; break;
+        case 1: y = [C acosh:x]; break;
+        case 2: y = [C asin:x]; break;
+        case 3: y = [C asinh:x]; break;
+        case 4: y = [C atan:x]; break;
+        case 5: y = [C atanh:x]; break;
+        case 6: y = [C cbrt:x]; break;
+        case 7: y = [C cos:x]; break;
+        case 8: y = [C cosh:x]; break;
+        case 9: y = [C erf:x]; break;
+        case 10: y = [C erfc:x]; break;
+        case 11: y = [C pow:10 by:x]; break;
+        case 12: y = [C exp2:x]; break;
+        case 13: y = [C expm1:x]; break;
+        case 14: y = fabs(x); break;
+        case 15: y = [C j0:x]; break;
+        case 16: y = [C j1:x]; break;
+        case 17: y = [C tgamma:x]; break;
+        case 18: y = [C lgamma:x]; break;
+        case 19: y = [C log10:x]; break;
+        case 20: y = [C log1p:x]; break;
+        case 21: y = [C log2:x]; break;
+        case 22: y = [C logb:x]; break;
+        case 23: case 24: y = [C rint:x]; break;
+        case 25: { int e[1] = {0}; y = x == 0 || x != x || fabs(x) > DBL_MAX ? x : 2 * [C frexp:x into:e count:1]; break; }
+        case 26: y = [C sin:x]; break;
+        case 27: y = [C sinh:x]; break;
+        case 28: y = [C tan:x]; break;
+        case 29: y = [C tanh:x]; break;
+        case 30: y = [C tgamma:x]; break;
+        case 31: y = trunc(x); break;
+        case 32: y = [C y0:x]; break;
+        case 33: y = [C y1:x]; break;
+        case 34: return [self truth:fabs(x) > DBL_MAX];
+        case 35: return [self truth:fabs(x) >= 2.2250738585072014e-308 && fabs(x) <= DBL_MAX];
+        case 36: {
+            int e[1] = {0}; double m = x == 0 || x != x || fabs(x) > DBL_MAX ? x : [C frexp:x into:e count:1];
+            int from = (int)self.found.count; [self.found addObject:[self number:m]]; [self.found addObject:[self number:e[0]]]; return [self array:from];
+        }
+        case 37: {
+            int from = (int)self.found.count; [self.found addObject:[self number:fabs(x) > DBL_MAX ? copysign(0.0, x) : x - trunc(x)]]; [self.found addObject:[self number:trunc(x)]]; return [self array:from];
+        }
+        case 38: {
+            int from = (int)self.found.count; [self.found addObject:[self number:[C lgamma:x]]]; [self.found addObject:[self number:x < 0 && fmod(floor(x), 2) != 0 ? -1 : 1]]; return [self array:from];
+        }
+        case 39: y = [C log:x]; break;
+        default: y = [C exp:x]; break;
+    }
+    return [self number:y];
+}
+- (Value)math:(int)f of:(double)x and:(double)y
+{
+    int n = (int)fmax(fmin(y == y ? y : 0, 100000), -100000), m = (int)fmax(fmin(x == x ? x : 0, 100000), -100000); double z = 0;
+    switch (f) {
+        case 0: z = [C atan2:x by:y]; break;
+        case 1: z = copysign(x, y); break;
+        case 2: case 3: z = [C remainder:x by:y]; break;
+        case 4: z = [C fdim:x by:y]; break;
+        case 5: z = fmax(x, y); break;
+        case 6: z = fmin(x, y); break;
+        case 7: z = [C fmod:x by:y]; break;
+        case 8: z = [C hypot:x by:y]; break;
+        case 9: case 10: case 11: z = [C ldexp:x by:n]; break;
+        case 12: case 13: z = [C nextafter:x by:y]; break;
+        case 14: z = [C jn:m of:y]; break;
+        case 15: z = [C yn:m of:y]; break;
+        default: z = [C pow:x by:y]; break;
+    }
+    return [self number:z];
+}
+// A part of a text as `match` shows it; `first`: where the letters are counted from.
+- (int)lettersFrom:(int)from to:(int)to { int n = 0; for (int i = from; i < to; i++) { if (((int)self.bytes[i] & 0xC0) != 0x80) { n += 1; } } return n; }
+- (Value)matches:(Value)v with:(Value)pattern flags:(Value)flags only:(BOOL)only
+{
+    if (v.kind != VString) { return [self fail:[String stringWithFormat:@"%@ cannot be matched, as it is not a string", [self shown:v]]]; }
+    if (pattern.kind != VString) { return [self fail:[String stringWithFormat:@"%@ is not a string", [self shown:pattern]]]; }
+    if (flags.kind != VNull && flags.kind != VString) { return [self fail:[String stringWithFormat:@"%@ is not a string", [self shown:flags]]]; }
+    BOOL all = NO;
+    for (int i = 0; i < flags.len; i++) {
+        Byte c = self.bytes[(int)flags.x + i];
+        if (c == 'g') { all = YES; }
+        else if (c != 'i' && c != 'x' && c != 's' && c != 'n' && c != 'p' && c != 'l') { return [self fail:[String stringWithFormat:@"%@ is not a valid modifier string", [self plain:flags]]]; }
+    }
+    Value was = self.pattern, wasFlags = self.patternFlags;
+    if (was.kind != VString || wasFlags.len != flags.len || ![self same:was as:pattern] || (flags.len > 0 && ![self same:wasFlags as:flags])) {
+        self.pattern = pattern; self.patternFlags = flags;
+        Regex new = [Regex new];
+        MutableArray<Byte> *p = [MutableArray array];
+        for (int i = 0; i < pattern.len; i++) { [p addObject:self.bytes[(int)pattern.x + i]]; }
+        if (![new read:p length:p.count flags:flags.kind == VString ? [self plain:flags] : @""]) { self.pattern = (Value){VNull, 0, 0}; return [self fail:[String stringWithFormat:@"Regex failure: %@", [Regex reason:new.reason]]]; }
+        self.regex = new;
+    }
+    int begin = (int)v.x, end = begin + v.len, from = begin, mine = (int)self.found.count, counted = begin, letters = 0;
+    self.regex.begin = begin; self.regex.end = end;
+    Value offset = {VNull, 0, 0}, length = offset, string = offset, captures = offset, name = offset;
+    while (from <= end) {
+        MutableArray<Byte> *bytes = self.bytes; BOOL hit = [self.regex find:bytes length:bytes.count from:from];
+        if (!hit) { break; }
+        if (only) { return [self truth:YES]; }
+        int a = self.regex.slots[0], b = self.regex.slots[1];
+        if (offset.kind == VNull) { offset = [self text:@"offset"]; length = [self text:@"length"]; string = [self text:@"string"]; captures = [self text:@"captures"]; name = [self text:@"name"]; }
+        letters += [self lettersFrom:counted to:a]; counted = a;
+        int inner = (int)self.found.count;
+        for (int g = 0; g < self.regex.groups; g++) {
+            int p = self.regex.slots[2 * g + 2], q = self.regex.slots[2 * g + 3]; BOOL there = p >= 0 && q >= p;
+            Value o = [self object:4], x = there ? (Value){VString, q - p, p} : (Value){VNull, 0, 0}, called = {VNull, 0, 0};
+            if (self.regex.names[2 * g + 1] > 0) { called = (Value){VString, self.regex.names[2 * g + 1], pattern.x + self.regex.names[2 * g]}; }
+            o = [self put:[self number:!there ? -1 : p >= a ? letters + [self lettersFrom:a to:p] : letters - [self lettersFrom:p to:a]] key:offset in:o];
+            if (there) { o = [self put:[self number:[self lettersFrom:p to:q]] key:length in:o]; o = [self put:x key:string in:o]; }
+            else { o = [self put:x key:string in:o]; o = [self put:[self number:0] key:length in:o]; }
+            o = [self put:called key:name in:o];
+            [self.found addObject:o];
+        }
+        Value groups = [self array:inner], o = [self object:4];
+        o = [self put:[self number:letters] key:offset in:o];
+        o = [self put:[self number:[self lettersFrom:a to:b]] key:length in:o];
+        o = [self put:(Value){VString, b - a, a} key:string in:o];
+        o = [self put:groups key:captures in:o];
+        [self.found addObject:o];
+        if (!all) { break; }
+        from = b > a ? b : b + 1;
+    }
+    return only ? [self truth:NO] : [self array:mine];
+}
++ (BOOL)isSpace:(int)c { return c == 32 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000; }
++ (Int64)daysTo:(Int64)y month:(int)m day:(int)d
+{
+    if (m <= 2) { y -= 1; }
+    Int64 era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400, doy = (Int64)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1);
+    return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+}
+- (Value)fields:(Int64)y month:(int)m day:(int)d hour:(int)h minute:(int)i second:(double)s
+{
+    Int64 days = [Machine daysTo:y month:m + 1 day:d]; int from = (int)self.found.count;
+    double all[] = {(double)y, (double)m, (double)d, (double)h, (double)i, s, (double)(((days + 4) % 7 + 7) % 7), (double)(days - [Machine daysTo:y month:1 day:1])};
+    for (double x in all) { [self.found addObject:[self number:x]]; }
+    return [self array:from];
+}
+- (Value)timeFrom:(double)seconds
+{
+    if (!(fabs(seconds) < 1e14)) { return [self fail:@"error converting number of seconds since epoch to datetime"]; }
+    double whole = floor(seconds); Int64 t = (Int64)whole, days = t / 86400, left = t % 86400;
+    if (left < 0) { left += 86400; days -= 1; }
+    Int64 z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097, doe = z - era * 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    Int64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153; int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
+    return [self fields:yoe + era * 400 + (m <= 2 ? 1 : 0) month:m - 1 day:d hour:(int)(left / 3600) minute:(int)(left / 60 % 60) second:(double)(left % 60) + (seconds - whole)];
+}
+- (BOOL)isTime:(Value)v
+{
+    if (v.kind != VArray || v.len < 1) { return NO; }
+    for (int i = 0; i < v.len; i++) { Value x = [self slot:v at:i]; if (x.kind != VNumber || !(fabs(x.x) < 1e9)) { return NO; } }
+    return YES;
+}
+- (int)part:(int)i of:(Value)v { return i < v.len ? (int)floor([self slot:v at:i].x) : 0; }
+- (double)seconds:(Value)v
+{
+    Int64 y = (Int64)[self part:0 of:v]; int m = [self part:1 of:v];
+    y += (Int64)(m / 12); m %= 12; if (m < 0) { m += 12; y -= 1; }
+    return (double)([Machine daysTo:y month:m + 1 day:1] + (Int64)[self part:2 of:v] - 1) * 86400 + (double)[self part:3 of:v] * 3600 + (double)[self part:4 of:v] * 60 + (double)[self part:5 of:v];
+}
+- (void)digits:(Int64)n wide:(int)wide with:(Byte)fill
+{
+    if (n < 0) { [self.out addObject:'-']; n = -n; }
+    int count = 1; Int64 unit = 1;
+    while (n / unit >= 10) { unit *= 10; count += 1; }
+    for (int i = count; i < wide; i++) { [self.out addObject:fill]; }
+    while (unit > 0) { [self.out addObject:(Byte)(48 + n / unit % 10)]; unit /= 10; }
+}
+// The week of ISO 8601, and with `year` its year.
+- (int)week:(Value)v year:(BOOL)year
+{
+    int y = [self part:0 of:v], wday = [self part:6 of:v], yday = [self part:7 of:v], w = (yday - (wday + 6) % 7 + 10) / 7;
+    if (w < 1) { y -= 1; int days = (int)([Machine daysTo:(Int64)y + 1 month:1 day:1] - [Machine daysTo:(Int64)y month:1 day:1]); w = (yday + days - (wday + 6) % 7 + 10) / 7; }
+    else if (w == 53) { int days = (int)([Machine daysTo:(Int64)y + 1 month:1 day:1] - [Machine daysTo:(Int64)y month:1 day:1]); if (days - 1 - yday < 4 - (wday + 6) % 7 - 1 + 0 && (wday + 6) % 7 < 3) { w = 1; y += 1; } }
+    return year ? y : w;
+}
+- (void)write:(Value)v date:(Value)format
+{
+    int at = (int)format.x;
+    int y = [self part:0 of:v], m = [self part:1 of:v], d = [self part:2 of:v], h = [self part:3 of:v], i = [self part:4 of:v], s = [self part:5 of:v], wday = [self part:6 of:v], yday = [self part:7 of:v];
+    if (v.len < 3) { d = MAX(d, 0); } m = MAX(0, MIN(m, 11)); wday = MAX(0, MIN(wday, 6));
+    for (int k = 0; k < format.len; k++) {
+        Byte c = self.bytes[at + k];
+        if (c != '%' || k + 1 >= format.len) { [self.out addObject:c]; continue; }
+        k += 1; c = self.bytes[at + k];
+        if (c == '-' || c == '_' || c == 'E' || c == 'O') { if (k + 1 < format.len) { k += 1; Byte was = c; c = self.bytes[at + k]; if (was == '-' && (c == 'd' || c == 'm' || c == 'H' || c == 'M' || c == 'S' || c == 'I' || c == 'j')) { [self digits:(Int64)(c == 'd' ? d : c == 'm' ? m + 1 : c == 'H' ? h : c == 'M' ? i : c == 'S' ? s : c == 'I' ? (h + 11) % 12 + 1 : yday + 1) wide:1 with:'0']; continue; } } }
+        String *inner = @"";
+        switch (c) {
+            case 'Y': [self digits:(Int64)y wide:1 with:'0']; break;
+            case 'C': [self digits:(Int64)(y / 100) wide:2 with:'0']; break;
+            case 'y': [self digits:(Int64)(y % 100) wide:2 with:'0']; break;
+            case 'm': [self digits:(Int64)m + 1 wide:2 with:'0']; break;
+            case 'd': [self digits:(Int64)d wide:2 with:'0']; break;
+            case 'e': [self digits:(Int64)d wide:2 with:' ']; break;
+            case 'H': [self digits:(Int64)h wide:2 with:'0']; break;
+            case 'k': [self digits:(Int64)h wide:2 with:' ']; break;
+            case 'I': [self digits:(Int64)(h + 11) % 12 + 1 wide:2 with:'0']; break;
+            case 'l': [self digits:(Int64)(h + 11) % 12 + 1 wide:2 with:' ']; break;
+            case 'M': [self digits:(Int64)i wide:2 with:'0']; break;
+            case 'S': [self digits:(Int64)s wide:2 with:'0']; break;
+            case 'j': [self digits:(Int64)yday + 1 wide:3 with:'0']; break;
+            case 'u': [self digits:(Int64)(wday == 0 ? 7 : wday) wide:1 with:'0']; break;
+            case 'w': [self digits:(Int64)wday wide:1 with:'0']; break;
+            case 'U': [self digits:(Int64)(yday + 7 - wday) / 7 wide:2 with:'0']; break;
+            case 'W': [self digits:(Int64)(yday + 7 - (wday + 6) % 7) / 7 wide:2 with:'0']; break;
+            case 'V': [self digits:(Int64)[self week:v year:NO] wide:2 with:'0']; break;
+            case 'G': [self digits:(Int64)[self week:v year:YES] wide:1 with:'0']; break;
+            case 'g': [self digits:(Int64)[self week:v year:YES] % 100 wide:2 with:'0']; break;
+            case 's': [self spell:[self seconds:v]]; break;
+            case 'A': [self say:dayNames[wday]]; break;
+            case 'a': for (int j = 0; j < 3; j++) { [self.out addObject:dayNames[wday][j]]; } break;
+            case 'B': [self say:monthNames[m]]; break;
+            case 'b': case 'h': for (int j = 0; j < 3; j++) { [self.out addObject:monthNames[m][j]]; } break;
+            case 'p': [self say:h < 12 ? @"AM" : @"PM"]; break;
+            case 'P': [self say:h < 12 ? @"am" : @"pm"]; break;
+            case 'Z': [self say:@"UTC"]; break;
+            case 'z': [self say:@"+0000"]; break;
+            case 'n': [self.out addObject:'\n']; break;
+            case 't': [self.out addObject:'\t']; break;
+            case '%': [self.out addObject:'%']; break;
+            case 'D': case 'x': inner = @"%m/%d/%y"; break;
+            case 'F': inner = @"%Y-%m-%d"; break;
+            case 'T': case 'X': inner = @"%H:%M:%S"; break;
+            case 'R': inner = @"%H:%M"; break;
+            case 'r': inner = @"%I:%M:%S %p"; break;
+            case 'c': inner = @"%a %b %e %H:%M:%S %Y"; break;
+            default: [self.out addObject:'%']; [self.out addObject:c]; break;
+        }
+        if (inner.length > 0) { [self write:v date:[self text:inner]]; }
+    }
+}
+- (Value)date:(Value)v format:(Value)format
+{
+    int from = (int)self.out.count; [self write:v date:format];
+    int n = (int)self.out.count - from, at = (int)self.bytes.count;
+    for (int i = 0; i < n; i++) { [self.bytes addObject:self.out[from + i]]; }
+    [self cutOut:from];
+    return (Value){VString, n, at};
+}
+- (int)digitsAt:(int)i end:(int)end most:(int)most
+{
+    int n = 0, k = 0;
+    while (k < most && i + k < end && self.bytes[i + k] >= '0' && self.bytes[i + k] <= '9') { n = n * 10 + ((int)self.bytes[i + k] - 48); k += 1; }
+    return k == 0 ? -1 : n * 16 + k;
+}
+- (Value)parse:(Value)v format:(Value)format
+{
+    // what `%F` and the like stand for is written out first
+    MutableArray<Byte> *f = [MutableArray array];
+    for (int k = 0; k < format.len; k++) {
+        Byte c = self.bytes[(int)format.x + k], d = k + 1 < format.len ? self.bytes[(int)format.x + k + 1] : ' ';
+        if (c != '%') { [f addObject:c]; continue; }
+        k += 1;
+        String *more = d == 'F' ? @"%Y-%m-%d" : d == 'T' || d == 'X' ? @"%H:%M:%S" : d == 'D' || d == 'x' ? @"%m/%d/%y" : d == 'R' ? @"%H:%M" : d == 'r' ? @"%I:%M:%S %p" : d == 'c' ? @"%a %b %e %H:%M:%S %Y" : @"";
+        if (more.length > 0) { for (Byte e in more) { [f addObject:e]; } } else { [f addObject:'%']; [f addObject:d]; }
+    }
+    int i = (int)v.x, end = i + v.len, y = 1900, m = 0, day = 0, h = 0, minute = 0, s = 0, half = -1, yday = -1; BOOL good = YES; double stamp = NAN;
+    for (int k = 0; k < (int)f.count && good; k++) {
+        Byte c = f[k];
+        if (c == ' ' || (c >= 9 && c <= 13)) { while (i < end && (self.bytes[i] == ' ' || (self.bytes[i] >= 9 && self.bytes[i] <= 13))) { i += 1; } continue; }
+        if (c != '%') { good = i < end && self.bytes[i] == c; i += 1; continue; }
+        k += 1; c = f[k];
+        if (c == '%') { good = i < end && self.bytes[i] == '%'; i += 1; continue; }
+        if (c != 'Z' && c != 'z') { while (i < end && self.bytes[i] == ' ') { i += 1; } }
+        if (c == 'Z') { int a = i; while (i < end && [Machine isLetter:self.bytes[i]]) { i += 1; } good = i > a; continue; }
+        if (c == 'z') {
+            if (i < end && self.bytes[i] == 'Z') { i += 1; continue; }
+            good = i < end && (self.bytes[i] == '+' || self.bytes[i] == '-'); i += 1; int n = 0;
+            while (good && i < end && n < 5 && ((self.bytes[i] >= '0' && self.bytes[i] <= '9') || self.bytes[i] == ':')) { i += 1; n += 1; }
+            good = good && n >= 2; continue;
+        }
+        if (c == 'A' || c == 'a' || c == 'B' || c == 'b' || c == 'h') {
+            BOOL days = c == 'A' || c == 'a'; int best = -1, length = 0;
+            for (int j = 0; j < (days ? 7 : 12); j++) {
+                String *full = days ? dayNames[j] : monthNames[j]; int n = 0;
+                while (n < (int)full.length && i + n < end && ((int)self.bytes[i + n] | 32) == ((int)full[n] | 32)) { n += 1; }
+                if (n < (int)full.length) { n = n >= 3 ? 3 : 0; }
+                if (n > length) { best = j; length = n; }
+            }
+            good = best >= 0; i += length; if (!days) { m = best; } continue;
+        }
+        if (c == 'p') { int p = i + 1 < end ? (int)self.bytes[i] | 32 : 0; good = (p == 'a' || p == 'p') && ((int)self.bytes[i + 1] | 32) == 'm'; half = p == 'p' ? 1 : 0; i += 2; continue; }
+        BOOL minus = (c == 'Y' || c == 's') && i < end && self.bytes[i] == '-'; if (minus) { i += 1; }
+        if (c == 's') { stamp = 0; int a = i; while (i < end && self.bytes[i] >= '0' && self.bytes[i] <= '9') { stamp = stamp * 10 + ((int)self.bytes[i] - 48); i += 1; } if (minus) { stamp = -stamp; } good = i > a; continue; }
+        int got = [self digitsAt:i end:end most:c == 'Y' ? 4 : c == 'j' ? 3 : c == 'u' || c == 'w' ? 1 : 2];
+        if (got < 0) { good = NO; break; }
+        i += got % 16; int n = got / 16; if (minus) { n = -n; }
+        switch (c) {
+            case 'Y': y = n; break;
+            case 'y': y = n < 69 ? 2000 + n : 1900 + n; break;
+            case 'm': m = n - 1; good = n >= 1 && n <= 12; break;
+            case 'd': case 'e': day = n; good = n >= 1 && n <= 31; break;
+            case 'H': case 'k': h = n; good = n <= 23; break;
+            case 'I': case 'l': h = n % 12; good = n >= 1 && n <= 12; break;
+            case 'M': minute = n; good = n <= 59; break;
+            case 'S': s = n; good = n <= 61; break;
+            case 'j': yday = n - 1; good = n >= 1 && n <= 366; break;
+            case 'u': case 'w': case 'U': case 'W': case 'V': case 'C': case 'g': case 'G': break;
+            default: good = NO; break;
+        }
+    }
+    if (!good || i != end) { return [self fail:[String stringWithFormat:@"date \"%@\" does not match format \"%@\"", [self plain:v], [self plain:format]]]; }
+    if (stamp == stamp) { return [self timeFrom:stamp]; }
+    if (half == 1) { h += 12; }
+    if (day == 0) { if (yday >= 0) { return [self timeFrom:((double)([Machine daysTo:(Int64)y month:1 day:1] + (Int64)yday)) * 86400 + h * 3600 + minute * 60 + s]; } Value r = [self fields:(Int64)y month:m day:1 hour:h minute:minute second:s]; int century = y / 100, older = y % 100, mon = m - 1; if (m < 2) { older -= 1; } if (mon < 1) { mon += 12; }
+        int wday = ((int)floor(2.6 * mon - 0.2) + older + (int)floor(older / 4.0) + century / 4 - 2 * century) % 7; if (wday < 0) { wday += 7; }
+        self.cells[(int)r.x + 2] = [self number:0]; self.cells[(int)r.x + 6] = [self number:wday]; self.cells[(int)r.x + 7] = [self number:-1]; return r; }
+    return [self fields:(Int64)y month:m day:day hour:h minute:minute second:s];
+}
+- (Value)environment
+{
+    if (self.surroundings.kind == VObject) { return self.surroundings; }
+    Value o = [self object:64]; UInt64 word[8] = {0};
+    UInteger place = [C library:0 find:@"environ"];
+    if (place == 0) { place = [C library:-2 find:@"environ"]; }
+    if (place != 0) {
+        [C word:word from:place count:8];
+        for (UInteger list = (UInteger)word[0]; list != 0; list += 8) {
+            [C word:word from:list count:8];
+            if (word[0] == 0) { break; }
+            UInteger n = [C length:(UInteger)word[0]];
+            MutableArray<Byte> *line = [MutableArray arrayWithLength:n];
+            if (n > 0) { [C copy:line from:(UInteger)word[0] count:n]; }
+            int at = (int)self.bytes.count, cut = -1;
+            for (int i = 0; i < (int)n; i++) { if (line[i] == '=' && cut < 0) { cut = i; } [self.bytes addObject:line[i]]; }
+            if (cut >= 0) { o = [self put:(Value){VString, (int)n - cut - 1, at + cut + 1} key:(Value){VString, cut, at} in:o]; }
+        }
+    }
+    self.surroundings = o; return o;
+}
+// A text made of bytes that may be no letters; what is none becomes U+FFFD.
+- (Value)lettersOf:(MutableArray<Byte> *)raw
+{
+    int at = (int)self.bytes.count, n = (int)raw.count, i = 0;
+    while (i < n) {
+        int c = (int)raw[i], more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : -1, k = 1;
+        if (more < 0) { [self letter:0xFFFD]; i += 1; continue; }
+        while (k <= more && i + k < n && ((int)raw[i + k] & 0xC0) == 0x80) { k += 1; }
+        BOOL good = k == more + 1;
+        if (good && more >= 2) { int d = (int)raw[i + 1]; if ((c == 0xE0 && d < 0xA0) || (c == 0xED && d >= 0xA0) || (c == 0xF0 && d < 0x90) || (c == 0xF4 && d >= 0x90)) { good = NO; } }
+        if (good) { for (int j = 0; j < k; j++) { [self.bytes addObject:raw[i + j]]; } } else { [self letter:0xFFFD]; }
+        i += k;
+    }
+    return (Value){VString, (int)self.bytes.count - at, at};
+}
+- (Value)decode:(int)f of:(Value)v
+{
+    if (v.kind != VString) { v = [self json:v]; }
+    MutableArray<Byte> *raw = [MutableArray array]; int at = (int)v.x, bits = 0, held = 0, letters = 0; BOOL good = YES;
+    for (int i = 0; i < v.len && good; i++) {
+        int c = (int)self.bytes[at + i], d = -1;
+        if (f == NUrid) {
+            if (c != '%') { [raw addObject:(Byte)c]; continue; }
+            int a = i + 1 < v.len ? (int)self.bytes[at + i + 1] : 0, b = i + 2 < v.len ? (int)self.bytes[at + i + 2] : 0;
+            a = a >= '0' && a <= '9' ? a - 48 : (a | 32) >= 'a' && (a | 32) <= 'f' ? (a | 32) - 87 : -1; b = b >= '0' && b <= '9' ? b - 48 : (b | 32) >= 'a' && (b | 32) <= 'f' ? (b | 32) - 87 : -1;
+            if (a < 0 || b < 0) { good = NO; break; }
+            [raw addObject:(Byte)(a * 16 + b)]; i += 2; continue;
+        }
+        if (c == '=') { break; }
+        if (f == NBase64d) { d = c >= 'A' && c <= 'Z' ? c - 65 : c >= 'a' && c <= 'z' ? c - 71 : c >= '0' && c <= '9' ? c + 4 : c == '+' ? 62 : c == '/' ? 63 : -1; }
+        else { d = c >= 'A' && c <= 'Z' ? c - 65 : c >= '2' && c <= '7' ? c - 24 : -1; }
+        if (d < 0) { good = NO; break; }
+        letters += 1; int wide = f == NBase64d ? 6 : 5;
+        held = (held << wide | d) & 0xFFFF; bits += wide;
+        if (bits >= 8) { bits -= 8; [raw addObject:(Byte)(held >> bits & 0xFF)]; }
+    }
+    if (f == NUrid) {
+        Value s = [self lettersOf:raw]; BOOL same = good && s.len == (int)raw.count;
+        for (int i = 0; same && i < s.len; i++) { same = self.bytes[(int)s.x + i] == raw[i]; }
+        return same ? s : [self fail:[String stringWithFormat:@"%@ is not a valid uri encoding", [self shown:v]]];
+    }
+    if (!good) { return [self fail:[String stringWithFormat:@"%@ is not valid %@ data", [self shown:v], f == NBase64d ? @"base64" : @"base32"]]; }
+    if (f == NBase64d && letters % 4 == 1) { return [self fail:[String stringWithFormat:@"%@ trailing base64 byte found", [self shown:v]]]; }
+    return [self lettersOf:raw];
+}
+- (Value)pieceFrom:(int)from to:(int)to first:(int)first text:(Value)v { return (Value){VString, to - from, from}; }
+- (Value)more:(int)f of:(Value)v with:(Value)a and:(Value)b
+{
+    Value null = {VNull, 0, 0};
+    if (f >= 3000) {
+        Value c = self.third;
+        if (a.kind != VNumber || b.kind != VNumber || c.kind != VNumber) { return [self fail:[String stringWithFormat:@"%@ number required", [self shown:a.kind != VNumber ? a : b.kind != VNumber ? b : c]]]; }
+        return [self number:fma(a.x, b.x, c.x)];
+    }
+    if (f >= 2000) { return a.kind == VNumber && b.kind == VNumber ? [self math:f - 2000 of:a.x and:b.x] : [self fail:[String stringWithFormat:@"%@ number required", [self shown:a.kind == VNumber ? b : a]]]; }
+    if (f >= 1000) { return v.kind == VNumber ? [self math:f - 1000 of:v.x] : [self fail:[String stringWithFormat:@"%@ number required", [self shown:v]]]; }
+    switch (f) {
+        case NMatch: return [self matches:v with:a flags:b only:NO];
+        case NTest: return [self matches:v with:a flags:b only:YES];
+        case NUrid: case NBase64d: case NBase32d: return [self decode:f of:v];
+        case NGmtime: return v.kind == VNumber ? [self timeFrom:v.x] : [self fail:@"gmtime() requires numeric inputs"];
+        case NMktime:
+            if (v.kind != VArray) { return [self fail:@"mktime requires array inputs"]; }
+            if (v.len == 0) { return [self fail:@"invalid gmtime representation"]; }
+            return [self isTime:v] ? [self number:[self seconds:v]] : [self fail:@"mktime requires parsed datetime inputs"];
+        case NStrftime:
+            if (v.kind == VNumber) { v = [self timeFrom:v.x]; if (self.state != 0) { return null; } }
+            if (v.kind != VArray) { return [self fail:@"strftime/1 requires parsed datetime inputs"]; }
+            if (a.kind != VString) { return [self fail:@"strftime/1 requires a string format"]; }
+            if (![self isTime:v]) { return [self fail:@"strftime/1 requires parsed datetime inputs"]; }
+            return [self date:v format:a];
+        case NStrptime:
+            if (v.kind != VString || a.kind != VString) { return [self fail:[String stringWithFormat:@"strptime/1 requires string inputs and arguments"]]; }
+            return [self parse:v format:a];
+        case NLocaltime: case NStrflocaltime: {
+            int fields[14] = {0}; double part = 0;
+            if (f == NStrflocaltime && v.kind != VNumber && v.kind != VArray) { return [self fail:@"strflocaltime/1 requires parsed datetime inputs"]; }
+            if (f == NStrflocaltime && a.kind != VString) { return [self fail:@"strflocaltime/1 requires a string format"]; }
+            if (v.kind == VNumber) {
+                if (!(fabs(v.x) < 1e14)) { return [self fail:@"error converting number of seconds since epoch to datetime"]; }
+                Int64 seconds[14] = {(Int64)floor(v.x)}; part = v.x - floor(v.x);
+                [C localTime:seconds into:fields count:14];
+            } else {
+                if (f == NLocaltime) { return [self fail:@"localtime() requires a number"]; }
+                if (![self isTime:v]) { return [self fail:@"strflocaltime/1 requires parsed datetime inputs"]; }
+                for (int i = 0; i < 6; i++) { fields[5 - i] = [self part:i of:v] - (i == 0 ? 1900 : 0); }
+                fields[8] = -1; [C time:fields count:14];
+            }
+            if (f == NLocaltime) { return [self fields:(Int64)fields[5] + 1900 month:fields[4] day:fields[3] hour:fields[2] minute:fields[1] second:fields[0] + part]; }
+            if (a.len == 0) { return a; }
+            MutableArray<Byte> *text = [MutableArray arrayWithLength:(UInteger)(a.len * 64 + 256)];
+            UInteger n = [C format:text most:text.count with:[self plain:a] of:fields count:14]; int at = (int)self.bytes.count;
+            for (UInteger i = 0; i < n; i++) { [self.bytes addObject:text[i]]; }
+            return (Value){VString, (int)n, at};
+        }
+        case NEnv: return [self environment];
+        case NBuiltins: return [self split:[self text:builtinNames] by:[self text:@" "]];
+        case NTrim: case NLtrimSpace: case NRtrimSpace: {
+            if (v.kind != VString) { return [self fail:@"trim input must be a string"]; }
+            int p = (int)v.x, q = p + v.len;
+            while (f != NRtrimSpace && p < q && [Machine isSpace:[Regex letterIn:self.bytes length:self.bytes.count at:p]]) { p += [Regex stepIn:self.bytes[p]]; }
+            while (f != NLtrimSpace && q > p) {
+                int i = q - 1; while (i > p && ((int)self.bytes[i] & 0xC0) == 0x80) { i -= 1; }
+                if (![Machine isSpace:[Regex letterIn:self.bytes length:self.bytes.count at:i]]) { break; }
+                q = i;
+            }
+            return (Value){VString, q - p, p};
+        }
+        case NToBoolean:
+            if (v.kind == VTrue || v.kind == VFalse) { return v; }
+            if (v.kind == VString && [self is:v word:@"true"]) { return [self truth:YES]; }
+            if (v.kind == VString && [self is:v word:@"false"]) { return [self truth:NO]; }
+            return [self fail:[String stringWithFormat:@"%@ cannot be parsed as a boolean", [self shown:v]]];
+        case NBsearch: {
+            if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"%@ cannot be searched from", [self shown:v]]]; }
+            int lo = 0, hi = v.len;
+            while (lo < hi) { int mid = (lo + hi) / 2, c = [self compare:[self slot:v at:mid] to:a]; if (c == 0) { return [self number:mid]; } if (c < 0) { lo = mid + 1; } else { hi = mid; } }
+            return [self number:-1 - lo];
+        }
+        case NHalt: self.state = 5; self.code = 0; return null;
+        case NHaltError: {
+            if (a.kind != VNumber) { return [self fail:[String stringWithFormat:@"%@ halt_error/1: number required", [self shown:v]]]; }
+            if (v.kind == VString) { [self complain:[self plain:v]]; } else { Value s = [self json:v]; [self complain:[String stringWithFormat:@"%@\n", [self plain:s]]]; }
+            self.state = 5; self.code = (int)fmax(0, fmin(a.x, 255)); return null;
+        }
+        case NDebug: { Value s = [self json:v]; [self complain:[String stringWithFormat:@"[\"DEBUG:\",%@]\n", [self plain:s]]]; return v; }
+        case NStderr: { Value s = v.kind == VString ? v : [self json:v]; [self complain:[self plain:s]]; return v; }
+        case NInputLine: return [self number:0];
+        case NNothing: case NNothingElse: return null;
+        case NHasDecimals: case NHasLiterals: return [self truth:YES];
+        case NSearchList: return (Value){VArray, 0, 0};
+        default: return [self format:f of:v];
+    }
+}
+@end

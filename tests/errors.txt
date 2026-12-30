@@ -1,0 +1,207 @@
+try ({}|.[null]) catch .
+try ({}|.[[1]]) catch .
+try ([]|.[true]) catch .
+try ([]|.["a"]) catch .
+try (1|.[0]) catch .
+try ("a"|.[0]) catch .
+try ([]|.[{}]) catch .
+try ({}|.[1:2]) catch .
+try (true|.[1:2]) catch .
+try ({}|setpath([[1]];1)) catch .
+try ({}|setpath([{}];1)) catch .
+try ([]|setpath(["a"];1)) catch .
+try ([]|setpath([true];1)) catch .
+try (1|setpath([0];1)) catch .
+try (null|setpath([true];1)) catch .
+[2024]|try mktime catch .
+[2024,1]|try mktime catch .
+[]|try mktime catch .
+""|try fromjson catch .
+"[1,2"|try fromjson catch .
+"{\"a\" 1}"|try fromjson catch .
+"1 2"|try fromjson catch .
+"[1 2]"|try fromjson catch .
+"tru"|try fromjson catch .
+"\"abc"|try fromjson catch .
+"[1,]"|try fromjson catch .
+"{\"a\":1,}"|try fromjson catch .
+"]"|try fromjson catch .
+"\"\x\""|try fromjson catch .
+"[1}"|try fromjson catch .
+"{1:2}"|try fromjson catch .
+":"|try fromjson catch .
+","|try fromjson catch .
+" "|try fromjson catch .
+"a
+b"|try fromjson catch .
+[{"key":1}]|try from_entries catch .
+[{"name":"a","Value":3},{"key":false},{"key":null}]|try from_entries catch .
+"abc"|try reverse catch .
+{"a":1}|try reverse catch .
+3|try reverse catch .
+[1,[2]]|try implode catch .
+"a"|try has("b") catch .
+{}|try has(0) catch .
+"abc"|try tonumber catch .
+" 1"|try tonumber catch .
+"0x10"|try tonumber catch .
+"nan"|try tonumber catch .
+-0,(0|-.),(0*-1),-(0),[-0]
+{"a":1}|try (.a.b=1) catch .
+"x"|try error(null) catch .
+[1,2]|try join(1) catch .
+"a,b"|try split(1) catch .
+{}|try keys_unsorted catch .
+1|try keys catch .
+1|try to_entries catch .
+1|try (.[]) catch .
+1|try length catch .
+true|try length catch .
+"a"|try contains(1) catch .
+[1]|try min_by(1/0) catch .
+1|try sort catch .
+1|try group_by(.) catch .
+1|try flatten catch .
+1|try add catch .
+1|try ascii_downcase catch .
+1|try explode catch .
+1|try splits("a") catch .
+1|try test("a") catch .
+"a"|try test(1) catch .
+"a"|try test("(") catch .
+"a"|try test("a";"q") catch .
+1|try ltrimstr("a") catch .
+1|try trimstr("a") catch .
+1|try utf8bytelength catch .
+1|try @csv catch .
+[[1]]|try @csv catch .
+[[1]]|try @tsv catch .
+[[1]]|try @sh catch .
+{}|try @sh catch .
+1|try format("x") catch .
+"a"|try (.+1) catch .
+1|try bsearch(1) catch .
+1|try tojson catch .
+"x"|try toboolean catch .
+1|try transpose catch .
+1|try fromjson catch .
+1|try getpath(1) catch .
+1|try delpaths(1) catch .
+1|try delpaths([1]) catch .
+1|try strptime("%Y") catch .
+"a"|try strptime("%Y") catch .
+"a"|try mktime catch .
+"a"|try gmtime catch .
+"a"|try sin catch .
+try pow("a";1) catch .
+1|try startswith("a") catch .
+1|try index("a") catch .
+1|try trim catch .
+[3]|try del(.a) catch .
+{"a":1}|try del(.[0]) catch .
+1|try del(.a) catch .
+try ({}|.a[1:2]=5) catch .
+1|try has(1) catch .
+1|try walk(1) catch .
+1|try paths catch .
+1|try first catch .
+[limit(-1;1)]?
+1|try (tojson|error) catch .
+1|try halt_error("a") catch .
+1|try splits(1) catch .
+"a"|try sub(1;"b") catch .
+"a"|try sub("a";1) catch .
+1|try min catch .
+{}|try unique catch .
+{}|try implode catch .
+1|try inside(1) catch .
+[1]|try inside(1) catch .
+1|try combinations catch .
+1|try input catch .
+1|try ltrimstr(1) catch .
+1|try tostream catch .
+1|try getpath(["a"]) catch .
+1|try pick(.a) catch .
+[1]|try pick(first) catch .
+[1]|try pick(last) catch .
+1|try todate catch .
+"x"|try fromdate catch .
+1|try fma(1;2;"a") catch .
+1|try ldexp(1;"a") catch .
+1|ldexp(3;2),scalb(3;2),scalbln(3;2),significand,logb,gamma,frexp,modf,lgamma_r,trunc
+[8,-8.5,0,10.25][]|[significand,logb,frexp,modf,trunc,nearbyint,rint,round,exp10,cbrt]
+1e1000|frexp,significand
+try (1/0) catch .
+try ([]/1) catch .
+try ({}*1) catch .
+try ({}-1) catch .
+try (null*1) catch .
+[.[]?]
+1 as $x|[$x,$__prog_args]?
+$ARGS
+[splits("a";null)]?
+"aXbX"|ascii_downcase,ascii_upcase,[splits("x";"i")]
+[1,2]|IN(1,[1,2])
+[3,1]|sort_by(.),max_by(.),min_by(.),unique_by(.),group_by(.)
+"ab"|.[1:],.[:-1],.[-1:]
+"x"*0,"x"*-1,"x"*0.5,"x"*1.5
+[1,null,2]|add,any,all
+@json "x\([1,2])"
+@base32 "\("a")"
+"MFRGG==="|@base32d
+"é"|@uri,@base64,@base32,@html
+input_line_number
+[1,2,3]|.[1:]=[9],.[1:]|=map(.+1),.[:1]|=empty
+{"b":2,"a":1}|keys,to_entries,tojson,tostring,(.c.d|=5)
+[.]|tojson
+""
+[1,[2,[3]]]|flatten(1),flatten(0),(try flatten(-1) catch .)
+getpath(["a","b"])
+[range(0;10;3)],[range(5;0;-2)],[range(0;1;0.3)],[range(3)]
+[range(1;3;0)]?
+"test"|ltrimstr("te"),rtrimstr("st"),trimstr("t")
+[1,2,3]|tojson|fromjson
+now|type
+0|todate,gmtime,(gmtime|mktime),strftime("%c|%e|%j|%U|%V|%G|%u|%w|%y|%C|%D|%R|%r|%p|%I|%Z|%z|%s|%h")
+1700000000.5|todate,gmtime
+"10:20"|strptime("%H:%M")
+"2015 64"|strptime("%Y %j")
+"Thu, 05 Mar 2015 23:51:47 +0100"|strptime("%a, %d %b %Y %H:%M:%S %z")
+ltrimstr("a")?
+[.[]?|1]
+splits("a")?
+{"a":[1,2]}|tostream
+fromstream(1|truncate_stream([[0],1],[[1,0],2],[[1,0]],[[1]]))
+[1,2]|combinations(2)?
+[[1,2],[3,4]]|[combinations]
+isvalid(1)?
+{"a":1}|has("a","b")
+def f(x): x|x; 2|f(.*.)
+[.]|getpath([0,"a"])
+reduce empty as $x (0;1)
+[foreach range(5) as $i (0;.+$i;[$i,.])]
+[foreach range(5) as $i (0;.+$i|select(.%2==0);[$i,.])]
+[label $out|1,break $out,2]
+try (break) catch .
+. as [$a,{b:$c}]|[$a,$c]
+[[1,{"b":2}]]|.[] as [$a,{b:$c}]|[$a,$c]
+{"a":1}|.a as $x|{$x,"y":2,"z\($x)":3,@base64 "q":4}
+"\(1;2)"?
+1,2|if .==1 then "a" elif .==2 then "b" end
+[1,2,3]|(.[0],.[1])|=.+10
+[1,2,3]|to_entries|map(select(.value>1))|from_entries?
+{"a":{"b":1}}|[paths],[leaf_paths]?
+[[3,1],[2]]|map(sort)|sort|tojson
+"abc"|test("B";"i"),[match("(b)(x)?").captures[].string]
+ascii(65)?
+[1,1,2]|unique,group_by(.)
+infinite,-infinite,nan|tostring
+[nan]|sort,min,(nan<nan),(nan==nan)
+[nan,1]|sort
+9007199254740993,9007199254740993+0,[9007199254740993]
+1.000,1.10,0.10,100e-2,0e10,1e2,1.5e3,12345678901234567890
+[1.10]|tojson,(.[0]+0)
+"1.10"|tonumber
+1.1e1|tostring
+3.0==3
+{"a":1.0}

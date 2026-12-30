@@ -1,0 +1,443 @@
+#import "types.wyv"
+#import "regex.wyv"
+#import "machine.wyv"
+
+// Text: reading and writing JSON, sorting, and what is done with strings
+
+@implementation Machine (Text)
++ (String *)nameOf:(int)kind
+{
+    switch (kind) {
+        case VNull: return @"null";
+        case VFalse: case VTrue: return @"boolean";
+        case VNumber: return @"number";
+        case VString: return @"string";
+        case VArray: return @"array";
+        default: return @"object";
+    }
+}
+- (String *)shown:(Value)v { return [self shown:v bare:NO]; }
+// How a value is named in a message: its kind and at most 29 bytes of it. `bare`: without the kind.
+- (String *)shown:(Value)v bare:(BOOL)bare
+{
+    Value t = [self json:v]; int n = t.len, p = (int)t.x;
+    MutableString *s = [MutableString string];
+    if (!bare) { [s appendString:[Machine nameOf:v.kind]]; [s appendString:@" ("]; }
+    if (n > 29) { n = v.kind == VString || v.kind == VArray || v.kind == VObject ? 25 : 26; while (n > 0 && ((int)self.bytes[p + n] & 0xC0) == 0x80) { n -= 1; } }
+    for (int i = 0; i < n; i++) { [s appendFormat:@"%c", self.bytes[p + i]]; }
+    if (t.len > 29) { [s appendString:v.kind == VString ? @"...\"" : v.kind == VArray ? @"...]" : v.kind == VObject ? @"...}" : @"..."]; }
+    if (!bare) { [s appendString:@")"]; }
+    return [String stringWithFormat:@"%@", s];
+}
+- (void)say:(String *)s { for (Byte c in s) { [self.out addObject:c]; } }
+- (void)flush
+{
+    if (self.out.count == 0) { return; }
+    MutableArray<Byte> *all = self.out;
+    Print(@"%@", [String stringWithBytes:all length:all.count]);
+    [self.out removeAllObjects];
+}
+- (void)quote:(Value)s
+{
+    [self.out addObject:'"'];
+    int at = (int)s.x;
+    for (int i = 0; i < s.len; i++) {
+        Byte c = self.bytes[at + i];
+        if (self.ascii && c >= 128) {
+            int n = [Regex letterIn:self.bytes length:self.bytes.count at:at + i]; i += [Regex stepIn:c] - 1;
+            if (n >= 0x10000) { [self say:[String stringWithFormat:@"\\u%04x", 0xD800 + ((n - 0x10000) >> 10)]]; n = 0xDC00 + ((n - 0x10000) & 0x3FF); }
+            [self say:[String stringWithFormat:@"\\u%04x", n]]; continue;
+        }
+        if (c >= 32 && c != '"' && c != '\\' && c != 127) { [self.out addObject:c]; continue; }
+        switch ((int)c) {
+            case '"': [self say:@"\\\""]; break;
+            case '\\': [self say:@"\\\\"]; break;
+            case 8: [self say:@"\\b"]; break;
+            case 9: [self say:@"\\t"]; break;
+            case 10: [self say:@"\\n"]; break;
+            case 12: [self say:@"\\f"]; break;
+            case 13: [self say:@"\\r"]; break;
+            default: [self say:[String stringWithFormat:@"\\u%04x", (int)c]]; break;
+        }
+    }
+    [self.out addObject:'"'];
+}
+- (void)spell:(double)x
+{
+    if (x != x) { [self say:@"null"]; return; }
+    if (x > DBL_MAX) { x = DBL_MAX; }
+    if (x < -DBL_MAX) { x = -DBL_MAX; }
+    if (x == trunc(x) && fabs(x) < 1e17) {
+        if (x == 0) { [self say:copysign(1.0, x) < 0 ? @"-0" : @"0"]; return; }
+        Int64 n = (Int64)x;
+        if (n < 0) { [self.out addObject:'-']; n = -n; }
+        Int64 unit = 1;
+        while (n / unit >= 10) { unit *= 10; }
+        while (unit > 0) { [self.out addObject:(Byte)(48 + n / unit % 10)]; unit /= 10; }
+        return;
+    }
+    // the shortest that reads back as the same number, spelled as jq does: 1e-07 for 0.0000001, all digits below 1e17
+    String *s = [String stringWithFormat:@"%.15g", x];
+    if ([s doubleValue] != x) { s = [String stringWithFormat:@"%.16g", x]; }
+    if ([s doubleValue] != x) { s = [String stringWithFormat:@"%.17g", x]; }
+    int e = 0, digits = 0; BOOL big = NO;
+    for (Byte c in s) { if (c == 'e') { big = YES; } if (!big && c >= '0' && c <= '9') { digits += 1; } }
+    if (big && fabs(x) >= 1 && fabs(x) < 1e19) {
+        // 1e+17 and 1.5e+18 have all their digits
+        for (Byte c in s) { if (c == 'e') { break; } if (c != '.') { [self.out addObject:c]; } }
+        double y = fabs(x); int all = 0;
+        while (y >= 1) { y /= 10; all += 1; }
+        for (e = digits; e < all; e++) { [self.out addObject:'0']; }
+        return;
+    }
+    [self say:s];
+}
+// A number as it was written, in the way of decNumber: all its digits, and an exponent only where it says more than zeros would.
+- (void)literal:(int)at
+{
+    MutableArray<Byte> *digits = [MutableArray array];
+    int i = at, n = (int)self.bytes.count, places = 0; double exponent = 0; BOOL point = NO;
+    if (self.bytes[i] == '-') { [self.out addObject:'-']; i += 1; } else if (self.bytes[i] == '+') { i += 1; }
+    while (i < n) {
+        Byte c = self.bytes[i];
+        if (c == '.') { point = YES; } else if (c >= '0' && c <= '9') { if (point) { places += 1; } if (c != '0' || digits.count > 0) { [digits addObject:c]; } } else { break; }
+        i += 1;
+    }
+    if (i < n && (self.bytes[i] == 'e' || self.bytes[i] == 'E')) {
+        i += 1; BOOL minus = NO;
+        if (self.bytes[i] == '-' || self.bytes[i] == '+') { minus = self.bytes[i] == '-'; i += 1; }
+        while (i < n && self.bytes[i] >= '0' && self.bytes[i] <= '9') { exponent = exponent * 10 + ((int)self.bytes[i] - 48); i += 1; }
+        if (minus) { exponent = -exponent; }
+    }
+    if (digits.count == 0) { [digits addObject:'0']; }
+    int count = (int)digits.count; double e = exponent - places, adjusted = e + count - 1;
+    if (e <= 0 && adjusted >= -6) {
+        int before = count + (int)e;
+        if (before <= 0) { [self say:@"0."]; for (int k = before; k < 0; k++) { [self.out addObject:'0']; } }
+        for (int k = 0; k < count; k++) { if (k == before && k > 0) { [self.out addObject:'.']; } [self.out addObject:digits[k]]; }
+        return;
+    }
+    for (int k = 0; k < count; k++) { if (k == 1) { [self.out addObject:'.']; } [self.out addObject:digits[k]]; }
+    if (adjusted != 0) { [self say:adjusted < 0 ? @"E-" : @"E+"]; [self spell:fabs(adjusted)]; }
+}
+- (Value)inOrder:(Value)v
+{
+    Value keys = [self keys:v sorted:YES], o = [self object:v.len];
+    for (int i = 0; i < v.len; i++) { Value key = [self slot:keys at:i], x = [self get:key of:v]; o = [self put:x key:key in:o]; }
+    return o;
+}
+- (void)write:(Value)v indent:(int)indent
+{
+    MutableArray<Value> *open = [MutableArray array];                // what is not at its end yet; `len` is how many are left
+    int level = 0;
+    for (;;) {
+        BOOL inside = NO;
+        switch (v.kind) {
+            case VNull: [self say:@"null"]; break;
+            case VFalse: [self say:@"false"]; break;
+            case VTrue: [self say:@"true"]; break;
+            case VNumber: if (v.len > 0) { [self literal:v.len - 1]; } else { [self spell:v.x]; } break;
+            case VString: [self quote:v]; break;
+            case VArray: case VObject:
+                if (level > 10000) { [self say:@"\"<skipped: too deep>\""]; break; }
+                if (v.len == 0) { [self.out addObject:v.kind == VObject ? '{' : '[']; [self.out addObject:v.kind == VObject ? '}' : ']']; break; }
+                if (v.kind == VObject && self.sorted && v.len > 1) { v = [self inOrder:v]; }
+                [self.out addObject:v.kind == VObject ? '{' : '[']; [open addObject:v]; level += 1; inside = YES; break;
+            default: break;
+        }
+        // what comes next: the first of what was opened, or what follows
+        while (open.count > 0) {
+            Value top = open[open.count - 1];
+            if (top.len > 0) { break; }
+            [open removeLastObject]; level -= 1;
+            if (indent >= 0) { [self.out addObject:'\n']; [self indent:indent + level]; }
+            [self.out addObject:top.kind == VObject ? '}' : ']']; inside = NO;
+        }
+        if (open.count == 0) { return; }
+        Value top = open[open.count - 1]; int at = (int)top.x;
+        if (!inside) { [self.out addObject:',']; }
+        if (indent >= 0) { [self.out addObject:'\n']; [self indent:indent + level]; }
+        if (top.kind == VObject) { [self quote:self.cells[at]]; [self.out addObject:':']; if (indent >= 0) { [self.out addObject:' ']; } v = self.cells[at + 1]; at += 2; } else { v = self.cells[at]; at += 1; }
+        open[open.count - 1].len = top.len - 1; open[open.count - 1].x = at;
+    }
+}
+- (void)indent:(int)n { for (int j = 0; j < (self.tabs ? n : n * self.unit); j++) { [self.out addObject:self.tabs ? '\t' : ' ']; } }
+- (Value)json:(Value)v
+{
+    int from = (int)self.out.count, at = (int)self.bytes.count;
+    [self write:v indent:-1];
+    int n = (int)self.out.count - from;
+    for (int i = 0; i < n; i++) { [self.bytes addObject:self.out[from + i]]; }
+    [self cutOut:from];
+    return (Value){VString, n, at};
+}
+- (void)skip
+{
+    int i = self.inputAt, end = self.inputEnd;
+    while (i < end) { Byte c = self.bytes[i]; if (c != ' ' && c != '\n' && c != '\t' && c != '\r') { break; } i += 1; }
+    self.inputAt = i;
+}
+- (void)letter:(int)c
+{
+    if (c < 0x80) { [self.bytes addObject:(Byte)c]; return; }
+    if (c < 0x800) { [self.bytes addObject:(Byte)(0xC0 | c >> 6)]; }
+    else {
+        if (c < 0x10000) { [self.bytes addObject:(Byte)(0xE0 | c >> 12)]; }
+        else { [self.bytes addObject:(Byte)(0xF0 | c >> 18)]; [self.bytes addObject:(Byte)(0x80 | (c >> 12 & 0x3F))]; }
+        [self.bytes addObject:(Byte)(0x80 | (c >> 6 & 0x3F))];
+    }
+    [self.bytes addObject:(Byte)(0x80 | (c & 0x3F))];
+}
+- (int)hexAt:(int)i
+{
+    int n = 0;
+    for (int j = 0; j < 4; j++) {
+        int c = i + j < self.inputEnd ? (int)self.bytes[i + j] : 0, d = c >= '0' && c <= '9' ? c - 48 : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 87 : -1;
+        if (d < 0) { return -1; }
+        n = n * 16 + d;
+    }
+    return n;
+}
+- (Value)readString
+{
+    int start = self.inputAt + 1, i = start, end = self.inputEnd;
+    while (i < end && self.bytes[i] != '"' && self.bytes[i] != '\\' && self.bytes[i] >= 32) { i += 1; }
+    if (i >= end) { return [self fail:@"Unfinished string"]; }
+    if (self.bytes[i] == '"') { self.inputAt = i + 1; return (Value){VString, i - start, start}; }
+    int at = (int)self.bytes.count;
+    for (int j = start; j < i; j++) { [self.bytes addObject:self.bytes[j]]; }
+    while (i < end && self.bytes[i] != '"') {
+        Byte c = self.bytes[i]; i += 1;
+        if (c < 32 && self.strict) { return [self fail:@"Invalid string: control characters from U+0000 through U+001F must be escaped"]; }
+        if (c != '\\') { [self.bytes addObject:c]; continue; }
+        int e = i < end ? (int)self.bytes[i] : 0; i += 1;
+        switch (e) {
+            case 'n': [self.bytes addObject:'\n']; break;
+            case 't': [self.bytes addObject:'\t']; break;
+            case 'r': [self.bytes addObject:'\r']; break;
+            case 'b': [self.bytes addObject:(Byte)8]; break;
+            case 'f': [self.bytes addObject:(Byte)12]; break;
+            case '"': case '\\': case '/': [self.bytes addObject:(Byte)e]; break;
+            case 'u': {
+                int n = [self hexAt:i]; i += 4;
+                if (n < 0) { return [self fail:@"Invalid escape"]; }
+                if (n >= 0xD800 && n < 0xDC00 && i + 1 < end && self.bytes[i] == '\\' && self.bytes[i + 1] == 'u') {
+                    int m = [self hexAt:i + 2];
+                    if (m >= 0xDC00 && m < 0xE000) { n = 0x10000 + (n - 0xD800) * 1024 + (m - 0xDC00); i += 6; }
+                }
+                [self letter:n >= 0xD800 && n < 0xE000 ? 0xFFFD : n];
+                break;
+            }
+            default: return [self fail:@"Invalid escape"];
+        }
+    }
+    if (i >= end) { return [self fail:@"Unfinished string"]; }
+    self.inputAt = i + 1;
+    return (Value){VString, (int)self.bytes.count - at, at};
+}
+- (Value)readNumber
+{
+    int start = self.inputAt, i = start, end = self.inputEnd, digits = 0, places = 0; BOOL minus = NO, simple = YES; Int64 n = 0;
+    if (i < end && self.bytes[i] == '-') { minus = YES; i += 1; }
+    self.inputAt = i;
+    if ([self word:@"nan"] || [self word:@"NaN"]) { return [self number:NAN]; }
+    if ([self word:@"Infinity"] || [self word:@"infinity"]) { return [self number:minus ? -INFINITY : INFINITY]; }
+    self.inputAt = start;
+    while (i < end && self.bytes[i] >= '0' && self.bytes[i] <= '9') { if (digits < 18) { n = n * 10 + ((Int64)self.bytes[i] - 48); } digits += 1; i += 1; }
+    if (i < end && self.bytes[i] == '.') {
+        i += 1;
+        while (i < end && self.bytes[i] >= '0' && self.bytes[i] <= '9') { if (digits < 18) { n = n * 10 + ((Int64)self.bytes[i] - 48); } digits += 1; places += 1; i += 1; }
+    }
+    if (digits == 0) { return [self fail:@"Invalid numeric literal"]; }
+    BOOL odd = places > 0 && (self.bytes[i - 1] == '0' || (n < 1000000000 && places > 4 && digits - places < 2));
+    if (i < end && (self.bytes[i] == 'e' || self.bytes[i] == 'E')) {
+        simple = NO; i += 1;
+        if (i < end && (self.bytes[i] == '-' || self.bytes[i] == '+')) { i += 1; }
+        if (i >= end || self.bytes[i] < '0' || self.bytes[i] > '9') { return [self fail:@"Invalid numeric literal"]; }
+        while (i < end && self.bytes[i] >= '0' && self.bytes[i] <= '9') { i += 1; }
+    }
+    self.inputAt = i;
+    if (simple && digits <= 15) {
+        // both are exact, so the division rounds once
+        const double tens[] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+        double x = (double)n / tens[places];
+        if (!odd) { return (Value){VNumber, 0, minus ? -x : x}; }
+        int kept = start;
+        if (i >= end) { kept = (int)self.bytes.count; for (int j = start; j < i; j++) { [self.bytes addObject:self.bytes[j]]; } [self.bytes addObject:' ']; }
+        return (Value){VNumber, kept + 1, minus ? -x : x};
+    }
+    MutableString *s = [MutableString string];
+    for (int j = start; j < i; j++) { [s appendFormat:@"%c", self.bytes[j]]; }
+    int kept = start;
+    if (i >= end) { kept = (int)self.bytes.count; for (int j = start; j < i; j++) { [self.bytes addObject:self.bytes[j]]; } [self.bytes addObject:' ']; }     // what is added behind it must not become a part of it
+    return (Value){VNumber, kept + 1, [s doubleValue]};
+}
+- (BOOL)word:(String *)w
+{
+    if (self.inputAt + (int)w.length > self.inputEnd) { return NO; }
+    for (UInteger i = 0; i < w.length; i++) { if (self.bytes[self.inputAt + (int)i] != w[i]) { return NO; } }
+    self.inputAt += (int)w.length;
+    return YES;
+}
+- (Value)read:(int)deep
+{
+    [self skip];
+    if (self.inputAt >= self.inputEnd) { return [self fail:@"Unfinished JSON term"]; }
+    Byte c = self.bytes[self.inputAt];
+    if (c == '"') { self.strict = YES; Value s = [self readString]; self.strict = NO; return s; }
+    if (c == '[' || c == '{') {
+        if (deep >= 10000) { return [self fail:@"Exceeds depth limit for parsing"]; }
+        BOOL pairs = c == '{'; int from = (int)self.found.count; Value o = {VObject, 0, 0};
+        self.inputAt += 1; [self skip];
+        if (self.inputAt < self.inputEnd && self.bytes[self.inputAt] == (pairs ? '}' : ']')) { self.inputAt += 1; return (Value){pairs ? VObject : VArray, 0, 0}; }
+        for (;;) {
+            Value key = {VNull, 0, 0};
+            if (pairs) {
+                [self skip];
+                if (self.inputAt >= self.inputEnd || self.bytes[self.inputAt] != '"') { return [self fail:@"Object keys must be strings"]; }
+                self.strict = YES; key = [self readString]; self.strict = NO; [self skip];
+                if (self.state == 0 && (self.inputAt >= self.inputEnd || self.bytes[self.inputAt] != ':')) { return [self fail:@"Objects must consist of key:value pairs"]; }
+                self.inputAt += 1;
+            }
+            if (self.state != 0) { return key; }
+            Value v = [self read:deep + 1];
+            if (self.state != 0) { return v; }
+            if (pairs) { o = [self put:v key:key in:o]; } else { [self.found addObject:v]; }
+            [self skip];
+            Byte d = self.inputAt < self.inputEnd ? self.bytes[self.inputAt] : ' ';
+            self.inputAt += 1;
+            if (d == (pairs ? '}' : ']')) { break; }
+            if (d != ',') { return [self fail:self.inputAt > self.inputEnd ? @"Unfinished JSON term" : @"Expected separator between values"]; }
+        }
+        return pairs ? o : [self array:from];
+    }
+    Value v = {VNull, 0, 0};
+    if (c == 't' && [self word:@"true"]) { v.kind = VTrue; } else if (c == 'f' && [self word:@"false"]) { v.kind = VFalse; } else if (!(c == 'n' && [self word:@"null"])) { v = [self readNumber]; }
+    // nothing else may follow right behind it
+    if (self.inputAt < self.inputEnd) { Byte d = self.bytes[self.inputAt]; if (d != ',' && d != ']' && d != '}' && d > 32 && d != '"' && d != '[' && d != '{' && d != ':') { return [self fail:@"Invalid literal"]; } }
+    return v;
+}
+// What jq says about JSON that cannot be read, or nothing: it goes through the text once more, the way jq does.
+- (String *)whatIsWrongFrom:(int)from to:(int)to
+{
+    MutableArray<int> *open = [MutableArray array];                  // 1: an array, 2: an object, 3: a key; 4 and 5: an array and an object with something in it
+    int next = 0, line = 1, column = 0, word = -1; BOOL inString = NO, escaped = NO; String *wrong = @"";      // next: 1 for a value, 2 for a string
+    int start = 0;
+    for (int i = from; i < to && wrong.length == 0; i++) {
+        Byte c = self.bytes[i];
+        if (c == '\n') { line += 1; column = 0; } else if (((int)c & 0xC0) != 0x80) { column += 1; }
+        if (inString) {
+            if (escaped) { escaped = NO; } else if (c == '\\') { escaped = YES; }
+            else if (c == '"') {
+                inString = NO; int a = self.inputAt, b = self.inputEnd; self.inputAt = start; self.inputEnd = i + 1; self.strict = YES;
+                [self readString]; self.strict = NO; self.inputAt = a; self.inputEnd = b;
+                if (self.state != 0) { self.state = 0; wrong = [self plain:self.wrong]; }
+                next = 2;
+            }
+            continue;
+        }
+        BOOL structure = c == '[' || c == ']' || c == '{' || c == '}' || c == ',' || c == ':';
+        if (!structure && c != '"' && c != ' ' && c != '\t' && c != '\n' && c != '\r') { if (word < 0) { word = i; } continue; }
+        if (word >= 0) { if (next != 0 && open.count > 0) { wrong = @"Expected separator between values"; } else { wrong = [self wrongWordFrom:word to:i]; } word = -1; next = 1; if (wrong.length > 0) { break; } }
+        int top = open.count > 0 ? open[open.count - 1] : 0;
+        if (c == '"') { if (next != 0 && top != 0) { wrong = @"Expected separator between values"; } inString = YES; start = i; }
+        else if (c == '[' || c == '{') { if (next != 0 && top != 0) { wrong = @"Expected separator between values"; } else if (open.count >= 10000) { wrong = @"Exceeds depth limit for parsing"; } [open addObject:c == '[' ? 1 : 2]; next = 0; }
+        else if (c == ':') {
+            if (next == 0) { wrong = @"Expected string key before ':'"; } else if (top != 2 && top != 5) { wrong = @"':' not as part of an object"; } else if (next != 2) { wrong = @"Object keys must be strings"; }
+            [open addObject:3]; next = 0;
+        }
+        else if (c == ',') {
+            if (next == 0) { wrong = @"Expected value before ','"; } else if (top == 0) { wrong = @"',' not as part of an object or array"; }
+            else if (top == 1 || top == 4) { open[open.count - 1] = 4; } else if (top == 3) { [open removeLastObject]; open[open.count - 1] = 5; } else { wrong = @"Objects must consist of key:value pairs"; }
+            next = 0;
+        }
+        else if (c == ']') { if (top != 1 && top != 4) { wrong = @"Unmatched ']'"; } else { if (next == 0 && top == 4) { wrong = @"Expected another array element"; } [open removeLastObject]; } next = 1; }
+        else if (c == '}') {
+            if (top == 0) { wrong = @"Unmatched '}'"; }
+            else if (next != 0) { if (top != 3) { wrong = @"Objects must consist of key:value pairs"; } else { [open removeLastObject]; [open removeLastObject]; } }
+            else if (top != 2 && top != 5) { wrong = @"Unmatched '}'"; } else { if (top == 5) { wrong = @"Expected another key-value pair"; } [open removeLastObject]; }
+            next = 1;
+        }
+    }
+    String *where = @" at";
+    if (wrong.length == 0) {
+        where = @" at EOF at";
+        if (inString) { wrong = @"Unfinished string"; } else if (word >= 0) { wrong = [self wrongWordFrom:word to:to]; }
+        if (wrong.length == 0 && open.count > 0) { wrong = @"Unfinished JSON term"; }
+        if (wrong.length == 0) { return @""; }
+    }
+    return [String stringWithFormat:@"%@%@ line %d, column %d", wrong, where, line, column];
+}
+- (String *)wrongWordFrom:(int)from to:(int)to
+{
+    Byte c = self.bytes[from]; int a = self.inputAt, b = self.inputEnd; BOOL good = NO;
+    if (c == '\'') { return @"Invalid string literal; expected \", but got '"; }
+    self.inputAt = from; self.inputEnd = to;
+    BOOL named = c == 't' || c == 'f' || (c == 'n' && !(to - from == 3 && self.bytes[from + 1] == 'a'));
+    if (named) { good = [self word:c == 't' ? @"true" : c == 'f' ? @"false" : @"null"]; } else { [self readNumber]; good = self.state == 0; self.state = 0; }
+    good = good && self.inputAt == to; self.inputAt = a; self.inputEnd = b;
+    return good ? @"" : named ? @"Invalid literal" : @"Invalid numeric literal";
+}
+- (Value)split:(Value)a by:(Value)b
+{
+    int from = (int)self.found.count, at = (int)a.x, by = (int)b.x, start = 0, i = 0;
+    if (a.len == 0) { return (Value){VArray, 0, 0}; }
+    if (b.len == 0) {
+        while (i < a.len) {
+            int n = 1;
+            while (i + n < a.len && ((int)self.bytes[at + i + n] & 0xC0) == 0x80) { n += 1; }
+            [self.found addObject:(Value){VString, n, at + i}]; i += n;
+        }
+        return [self array:from];
+    }
+    Byte first = self.bytes[by];
+    while (i + b.len <= a.len) {
+        BOOL here = self.bytes[at + i] == first;
+        for (int j = 1; here && j < b.len; j++) { here = self.bytes[at + i + j] == self.bytes[by + j]; }
+        if (here) { [self.found addObject:(Value){VString, i - start, at + start}]; i += b.len; start = i; } else { i += 1; }
+    }
+    [self.found addObject:(Value){VString, a.len - start, at + start}];
+    return [self array:from];
+}
+// The places of the keys in their order; equal ones stay as they are. Runs that are there already are merged.
+- (MutableArray<int> *)order:(Value)keys
+{
+    int n = keys.len, at = (int)keys.x;
+    MutableArray<int> *order = [MutableArray arrayWithLength:(UInteger)n];
+    MutableArray<int> *other = [MutableArray arrayWithLength:(UInteger)n];
+    BOOL up = YES, down = YES, plain = YES;
+    for (int i = 0; i < n; i++) { order[i] = i; if (self.cells[at + i].kind != VNumber) { plain = NO; } }
+    for (int i = 1; i < n && (up || down); i++) {
+        Value p = self.cells[at + i - 1], q = self.cells[at + i];
+        int c = plain ? (p.x < q.x ? -1 : p.x > q.x ? 1 : p.x == q.x ? 0 : -1) : [self compare:p to:q];
+        if (c > 0) { up = NO; } else { down = NO; }
+    }
+    if (up) { return order; }
+    if (down) { for (int i = 0; i < n; i++) { order[i] = n - 1 - i; } return order; }
+    for (int width = 1; width < n; width *= 2) {
+        for (int lo = 0; lo < n; lo += 2 * width) {
+            int mid = MIN(lo + width, n), hi = MIN(lo + 2 * width, n), i = lo, j = mid;
+            for (int k = lo; k < hi; k++) {
+                BOOL left = j >= hi;
+                if (!left && i < mid) {
+                    Value p = self.cells[at + order[i]], q = self.cells[at + order[j]];
+                    left = p.kind == VNumber && q.kind == VNumber ? p.x <= q.x || p.x != p.x : [self compare:p to:q] <= 0;
+                }
+                if (left) { other[k] = order[i]; i += 1; } else { other[k] = order[j]; j += 1; }
+            }
+        }
+        for (int i = 0; i < n; i++) { order[i] = other[i]; }
+        if (width > 536870912) { break; }
+    }
+    return order;
+}
+- (Value)sort:(Value)a by:(Value)keys
+{
+    int from = (int)self.found.count, at = (int)a.x;
+    @autoreleasepool {
+        MutableArray<int> *order = [self order:keys];
+        for (int i in order) { [self.found addObject:self.cells[at + i]]; }
+    }
+    return [self array:from];
+}
+@end

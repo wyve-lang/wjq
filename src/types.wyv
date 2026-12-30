@@ -1,0 +1,127 @@
+// A filter becomes a tree of nodes whose names are resolved; `eval` walks it and gives each result to what comes next, `one` works out
+// what always has exactly one result without that. Values are 16 bytes. What they hold lies in a few long arrays that only grow; an
+// array or an object that is at its newest state is appended to in place, as older ones know how long they are.
+typedef enum : int { VNull, VFalse, VTrue, VNumber, VString, VArray, VObject, VNone, VLost } Kind;
+typedef struct { int kind; int len; double x; } Value;
+
+typedef enum : int { OIdentity, OConst, OField, OIterate, OSlice, OPipe, OComma, ONegate, OBinary, OAnd, OOr, OAlternative, OIf, OTry, OReduce, OForeach,
+    OCollect, OObject, OBind, OClosure, OVariable, OCall, ONative, OLabel, OBreak, ORecurse, OUpdate, OLimit, OLast, OPath, ORange, OEmpty, OInputs } Op;
+typedef struct { Op op; int a; int b; int c; int d; int one; Value v; } Node;
+
+typedef enum : int { KPrint, KPipe, KCollect, KBinaryRight, KBinaryLeft, KTry, KReduce, KForeach, KBind, KArgument, KObject, KLabel, KLimit, KLast, KPath, KNative, KFieldKey, KUpdate, KAnd, KAlternative, KRange } Kont;
+typedef struct { Kont kind; int node; int next; int env; int i; int count; Value v; Value w; Value p; } Then;
+typedef struct { Value v; int node; int env; int up; } Env;
+typedef struct { Value a; Value b; Value keys; int i; } Both;
+typedef struct { int name; int kind; int depth; int arity; int function; } Scope;     // kind 0: variable, 1: closure, 2: function, 3: label
+typedef struct { int body; int arity; int depth; int one; int dollars; } Function;
+typedef struct { int kind; int node; int env; int next; int op; Value v; } Upd;         // 0: apply a filter, 1: go on along a path, 2: an operator, 3: a value
+
+typedef enum : int { NLength, NKeys, NKeysUnsorted, NNot, NType, NToString, NToNumber, NToJson, NFromJson, NAdd, NSort, NSortBy, NGroupBy, NUniqueBy, NMin, NMax, NMinBy, NMaxBy,
+    NReverse, NHas, NContains, NFlatten, NFloor, NSqrt, NCeil, NRound, NAbs, NExplode, NImplode, NJoin, NSplit, NStartsWith, NEndsWith, NLtrim, NRtrim, NToEntries, NFromEntries,
+    NGetPath, NSetPath, NDelPaths, NError, NUpper, NLower, NIndices, NInput, NTranspose, NInfinite, NNan, NIsNan, NNow, NPow, NLog, NExp, NUtf8Length, NTrim, NFormat, NEnv, NFlattenAll, NUnique, NErrorNow, NCsv, NTsv, NBase64, NHtml, NSh, NUri, NText,
+    NUrid, NBase64d, NBase32, NBase32d, NMatch, NTest, NGmtime, NMktime, NStrftime, NStrptime, NLocaltime, NStrflocaltime, NBuiltins, NLtrimSpace, NRtrimSpace, NToBoolean, NBsearch, NHalt, NHaltError, NDebug, NStderr, NInputLine, NNothing, NNothingElse, NHasDecimals, NHasLiterals, NSearchList } Native;
+
+static String *const nativeNames[] = {@"length", @"keys", @"keys_unsorted", @"not", @"type", @"tostring", @"tonumber", @"tojson", @"fromjson", @"add", @"sort", @"_sort_by", @"_group_by", @"_unique_by", @"min", @"max", @"_min_by", @"_max_by",
+    @"reverse", @"has", @"contains", @"flatten", @"floor", @"sqrt", @"ceil", @"round", @"abs", @"explode", @"implode", @"join", @"split", @"startswith", @"endswith", @"ltrimstr", @"rtrimstr", @"to_entries", @"from_entries",
+    @"getpath", @"setpath", @"delpaths", @"error", @"ascii_upcase", @"ascii_downcase", @"_indices", @"input", @"transpose", @"infinite", @"nan", @"isnan", @"now", @"@pow", @"@log", @"@exp", @"utf8bytelength", @"trim", @"format", @"env", @"flatten", @"unique", @"error", @"@csv", @"@tsv", @"@base64", @"@html", @"@sh", @"@uri", @"@text",
+    @"@urid", @"@base64d", @"@base32", @"@base32d", @"_match", @"_test", @"gmtime", @"mktime", @"strftime", @"strptime", @"localtime", @"strflocaltime", @"builtins", @"ltrim", @"rtrim", @"toboolean", @"bsearch", @"halt", @"halt_error", @"debug", @"stderr", @"input_line_number", @"input_filename", @"get_jq_origin", @"have_decnum", @"have_literal_numbers", @"get_search_list"};
+static const int nativeArity[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 2, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
+
+// Functions of mathematics: those of one number, of two and of three
+static String *const mathNames[] = {@"acos", @"acosh", @"asin", @"asinh", @"atan", @"atanh", @"cbrt", @"cos", @"cosh", @"erf", @"erfc", @"exp10", @"exp2", @"expm1", @"fabs", @"j0", @"j1", @"gamma", @"lgamma", @"log10", @"log1p", @"log2", @"logb", @"nearbyint", @"rint", @"significand", @"sin", @"sinh", @"tan", @"tanh", @"tgamma", @"trunc", @"y0", @"y1", @"isinfinite", @"isnormal", @"frexp", @"modf", @"lgamma_r", @"log", @"exp"};
+static String *const mathPairs[] = {@"atan2", @"copysign", @"drem", @"remainder", @"fdim", @"fmax", @"fmin", @"fmod", @"hypot", @"ldexp", @"scalb", @"scalbln", @"nextafter", @"nexttoward", @"jn", @"yn", @"pow"};
+static String *const builtinNames = @"IN/1 IN/2 INDEX/1 INDEX/2 JOIN/2 JOIN/3 JOIN/4 abs/0 acos/0 acosh/0 add/0 add/1 all/0 all/1 all/2 any/0 any/1 any/2 arrays/0 ascii_downcase/0 ascii_upcase/0 asin/0 asinh/0 atan/0 atan2/2 atanh/0 booleans/0 bsearch/1 builtins/0 capture/1 capture/2 cbrt/0 ceil/0 combinations/0 combinations/1 contains/1 copysign/2 cos/0 cosh/0 debug/0 debug/1 del/1 delpaths/1 drem/2 empty/0 endswith/1 env/0 erf/0 erfc/0 error/0 error/1 exp/0 exp10/0 exp2/0 explode/0 expm1/0 fabs/0 fdim/2 finites/0 first/0 first/1 flatten/0 flatten/1 floor/0 fma/3 fmax/2 fmin/2 fmod/2 format/1 frexp/0 from_entries/0 fromdate/0 fromdateiso8601/0 fromjson/0 fromstream/1 gamma/0 get_jq_origin/0 get_prog_origin/0 get_search_list/0 getpath/1 gmtime/0 group_by/1 gsub/2 gsub/3 halt/0 halt_error/0 halt_error/1 has/1 have_decnum/0 have_literal_numbers/0 hypot/2 implode/0 in/1 index/1 indices/1 infinite/0 input/0 input_filename/0 input_line_number/0 inputs/0 inside/1 isempty/1 isfinite/0 isinfinite/0 isnan/0 isnormal/0 iterables/0 j0/0 j1/0 jn/2 join/1 keys/0 keys_unsorted/0 last/0 last/1 ldexp/2 length/0 lgamma/0 lgamma_r/0 limit/2 localtime/0 log/0 log10/0 log1p/0 log2/0 logb/0 ltrim/0 ltrimstr/1 map/1 map_values/1 match/1 match/2 max/0 max_by/1 min/0 min_by/1 mktime/0 modf/0 modulemeta/0 nan/0 nearbyint/0 nextafter/2 nexttoward/2 normals/0 not/0 now/0 nth/1 nth/2 nulls/0 numbers/0 objects/0 path/1 paths/0 paths/1 pick/1 pow/2 range/1 range/2 range/3 recurse/0 recurse/1 recurse/2 remainder/2 repeat/1 reverse/0 rindex/1 rint/0 round/0 rtrim/0 rtrimstr/1 scalars/0 scalb/2 scalbln/2 scan/1 scan/2 select/1 setpath/2 significand/0 sin/0 sinh/0 skip/2 sort/0 sort_by/1 split/1 split/2 splits/1 splits/2 sqrt/0 startswith/1 stderr/0 strflocaltime/1 strftime/1 strings/0 strptime/1 sub/2 sub/3 tan/0 tanh/0 test/1 test/2 tgamma/0 to_entries/0 toboolean/0 todate/0 todateiso8601/0 tojson/0 tonumber/0 tostream/0 tostring/0 transpose/0 trim/0 trimstr/1 trunc/0 truncate_stream/1 type/0 unique/0 unique_by/1 until/2 utf8bytelength/0 values/0 walk/1 while/2 with_entries/1 y0/0 y1/0 yn/2";
+
+// What is said in jq itself, much of it as jq says it (builtin.jq, MIT License, Copyright (C) 2012 Stephen Dolan); only what a filter uses is read.
+static String *const definitions[] = {
+    @"map/1", @"def map(f): [.[] | f];",
+    @"select/1", @"def select(f): if f then . else empty end;",
+    @"recurse/2", @"def recurse(f; cond): def r: ., (f | select(cond) | r); r;",
+    @"values/0", @"def values: select(. != null);",
+    @"nulls/0", @"def nulls: select(. == null);",
+    @"scalars/0", @"def scalars: select(type | . != \"array\" and . != \"object\");",
+    @"iterables/0", @"def iterables: select(type | . == \"array\" or . == \"object\");",
+    @"numbers/0", @"def numbers: select(type == \"number\");",
+    @"strings/0", @"def strings: select(type == \"string\");",
+    @"arrays/0", @"def arrays: select(type == \"array\");",
+    @"objects/0", @"def objects: select(type == \"object\");",
+    @"booleans/0", @"def booleans: select(type == \"boolean\");",
+    @"to_array/0", @"def to_array: if type == \"array\" then . else [.] end;",
+    @"with_entries/1", @"def with_entries(f): to_entries | [.[] | f] | from_entries;",
+    @"map_values/1", @"def map_values(f): .[] |= f;",
+    @"sort_by/1", @"def sort_by(f): _sort_by([.[] | [f]]);",
+    @"group_by/1", @"def group_by(f): _group_by([.[] | [f]]);",
+    @"unique_by/1", @"def unique_by(f): _unique_by([.[] | [f]]);",
+    @"min_by/1", @"def min_by(f): _min_by([.[] | [f]]);",
+    @"max_by/1", @"def max_by(f): _max_by([.[] | [f]]);",
+    @"add/1", @"def add(f): reduce f as $x (null; . + $x);",
+    @"until/2", @"def until(cond; update): def _until: if cond then . else (update | _until) end; _until;",
+    @"while/2", @"def while(cond; update): def _while: if cond then ., (update | _while) else empty end; _while;",
+    @"first/0", @"def first: .[0];",
+    @"nth/1", @"def nth($n): .[$n];",
+    @"any/1", @"def any(f): any(.[]; f);",
+    @"all/1", @"def all(f): all(.[]; f);",
+    @"any/0", @"def any: any(.[]; .);",
+    @"all/0", @"def all: all(.[]; .);",
+    @"in/1", @"def in(xs): . as $x | xs | has($x);",
+    @"inside/1", @"def inside(xs): . as $x | xs | contains($x);",
+    @"index/1", @"def index($i): _indices($i) | .[0];",
+    @"rindex/1", @"def rindex($i): _indices($i) | .[-1];",
+    @"indices/1", @"def indices($i): _indices($i);",
+    @"paths/0", @"def paths: path(..) | select(length > 0);",
+    @"paths/1", @"def paths(f): path(.. | select(f)) | select(length > 0);",
+    @"leaf_paths/0", @"def leaf_paths: paths(scalars);",
+    @"del/1", @"def del(f): delpaths([path(f)]);",
+    @"walk/1", @"def walk(f): def w: if type == \"object\" then map_values(w) elif type == \"array\" then map(w) else . end | f; w;",
+    @"pick/1", @"def pick(f): . as $top | reduce path(f) as $p (null; setpath($p; $top | getpath($p)));",
+    @"halt_error/0", @"def halt_error: halt_error(5);",
+    @"recurse/1", @"def recurse(f): def r: ., (f | r); r;",
+    @"isfinite/0", @"def isfinite: type == \"number\" and (isinfinite | not);",
+    @"normals/0", @"def normals: select(isnormal);",
+    @"finites/0", @"def finites: select(isfinite);",
+    @"fromdateiso8601/0", @"def fromdateiso8601: strptime(\"%Y-%m-%dT%H:%M:%SZ\")|mktime;",
+    @"todateiso8601/0", @"def todateiso8601: strftime(\"%Y-%m-%dT%H:%M:%SZ\");",
+    @"fromdate/0", @"def fromdate: fromdateiso8601;",
+    @"todate/0", @"def todate: todateiso8601;",
+    @"trimstr/1", @"def trimstr($val): ltrimstr($val) | rtrimstr($val);",
+    @"match/1", @"def match($val): ($val|type) as $vt | if $vt == \"string\" then match($val; null) elif $vt == \"array\" and ($val | length) > 1 then match($val[0]; $val[1]) elif $vt == \"array\" and ($val | length) > 0 then match($val[0]; null) else error( $vt + \" not a string or array\") end;",
+    @"test/1", @"def test($val): ($val|type) as $vt | if $vt == \"string\" then test($val; null) elif $vt == \"array\" and ($val | length) > 1 then test($val[0]; $val[1]) elif $vt == \"array\" and ($val | length) > 0 then test($val[0]; null) else error( $vt + \" not a string or array\") end;",
+    @"capture/2", @"def capture(re; mods): match(re; mods) | reduce ( .captures | .[] | select(.name != null) | { (.name) : .string } ) as $pair ({}; . + $pair);",
+    @"capture/1", @"def capture($val): ($val|type) as $vt | if $vt == \"string\" then capture($val; null) elif $vt == \"array\" and ($val | length) > 1 then capture($val[0]; $val[1]) elif $vt == \"array\" and ($val | length) > 0 then capture($val[0]; null) else error( $vt + \" not a string or array\") end;",
+    @"scan/2", @"def scan($re; $flags): match($re; \"g\" + $flags) | if (.captures|length > 0) then [ .captures | .[] | .string ] else .string end;",
+    @"scan/1", @"def scan($re): scan($re; null);",
+    @"splits/2", @"def splits($re; $flags): .[foreach (match($re; $flags+\"g\"), null) as {$offset, $length} (null; {start: .next, end: $offset, next: ($offset+$length)})];",
+    @"splits/1", @"def splits($re): splits($re; null);",
+    @"split/2", @"def split($re; $flags): [ splits($re; $flags) ];",
+    @"sub/3", @"def sub($re; s; $flags): . as $in | (reduce match($re; $flags) as $edit ({result: [], previous: 0}; $in[ .previous: ($edit | .offset) ] as $gap | [reduce ( $edit | .captures | .[] | select(.name != null) | { (.name) : .string } ) as $pair ({}; . + $pair) | s ] as $inserts | reduce range(0; $inserts|length) as $ix (.; .result[$ix] += $gap + $inserts[$ix]) | .previous = ($edit | .offset + .length ) ) | .result[] + $in[.previous:] ) // $in;",
+    @"sub/2", @"def sub($re; s): sub($re; s; \"\");",
+    @"gsub/3", @"def gsub($re; s; flags): sub($re; s; flags + \"g\");",
+    @"gsub/2", @"def gsub($re; s): sub($re; s; \"g\");",
+    @"skip/2", @"def skip($n; expr): if $n > 0 then foreach expr as $item ($n; . - 1; if . < 0 then $item else empty end) elif $n == 0 then expr else error(\"skip doesn't support negative count\") end;",
+    @"isempty/1", @"def isempty(g): first((g|false), true);",
+    @"all/2", @"def all(generator; condition): isempty(generator|condition and empty);",
+    @"any/2", @"def any(generator; condition): isempty(generator|condition or empty)|not;",
+    @"nth/2", @"def nth($n; g): if $n < 0 then error(\"nth doesn't support negative indices\") else first(skip($n; g)) end;",
+    @"last/0", @"def last: .[-1];",
+    @"combinations/0", @"def combinations: if length == 0 then [] else .[0][] as $x | (.[1:] | combinations) as $y | [$x] + $y end;",
+    @"combinations/1", @"def combinations(n): . as $dot | [range(n) | $dot] | combinations;",
+    @"repeat/1", @"def repeat(exp): def _repeat: exp, _repeat; _repeat;",
+    @"truncate_stream/1", @"def truncate_stream(stream): . as $n | null | stream | . as $input | if (.[0]|length) > $n then setpath([0];$input[0][$n:]) else empty end;",
+    @"fromstream/1", @"def fromstream(i): {x: null, e: false} as $init | foreach i as $i ($init ; if .e then $init else . end | if $i|length == 2 then setpath([\"e\"]; $i[0]|length==0) | setpath([\"x\"]+$i[0]; $i[1]) else setpath([\"e\"]; $i[0]|length==1) end ; if .e then .x else empty end);",
+    @"tostream/0", @"def tostream: path(def r: (.[]?|r), .; r) as $p | getpath($p) | reduce path(.[]?) as $q ([$p, .]; [$p+$q]);",
+    @"debug/1", @"def debug(msgs): (msgs | debug | empty), .;",
+    @"INDEX/2", @"def INDEX(stream; idx_expr): reduce stream as $row ({}; .[$row|idx_expr|tostring] = $row);",
+    @"INDEX/1", @"def INDEX(idx_expr): INDEX(.[]; idx_expr);",
+    @"JOIN/2", @"def JOIN($idx; idx_expr): [.[] | [., $idx[idx_expr]]];",
+    @"JOIN/3", @"def JOIN($idx; stream; idx_expr): stream | [., $idx[idx_expr]];",
+    @"JOIN/4", @"def JOIN($idx; stream; idx_expr; join_expr): stream | [., $idx[idx_expr]] | join_expr;",
+    @"IN/1", @"def IN(s): any(s == .; .);",
+    @"IN/2", @"def IN(src; s): any(src == s; .);",
+    @"match/2", @"def match(re; mode): _match(re; mode) | .[];",
+    @"test/2", @"def test(re; mode): _test(re; mode);",
+    @"ascii/0", @"def ascii: [.] | implode;",
+    @"toarray/0", @"def toarray: if type == \"array\" then . else [.] end;",
+    @"date/0", @"def date: todate;",
+    @"_strindices/1", @"def _strindices($i): if type != \"string\" then error(\"\\(type) (\\(tojson)) cannot be searched, as it is not a string\") elif ($i | type) != \"string\" then error(\"\\($i | type) (\\($i | tojson)) is not a string\") else _indices($i) end;",
+    @"get_prog_origin/0", @"def get_prog_origin: null;"
+};

@@ -1,0 +1,531 @@
+#import "types.wyv"
+#import "regex.wyv"
+#import "machine.wyv"
+
+static String *const formatNames[] = {@"text", @"json", @"csv", @"tsv", @"html", @"uri", @"urid", @"sh", @"base64", @"base64d", @"base32", @"base32d"};
+static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid, NSh, NBase64, NBase64d, NBase32, NBase32d};
+
+// The parser: names are resolved while it reads, so a node says how many entries up a variable lies.
+
+@implementation Machine (Parser)
+- (int)node:(Op)op a:(int)a b:(int)b c:(int)c d:(int)d
+{
+    [self.nodes addObject:(Node){op, a, b, c, d, 1, (Value){VNull, 0, 0}}];
+    return (int)self.nodes.count - 1;
+}
+- (int)constant:(Value)v { int n = [self node:OConst a:0 b:0 c:0 d:0]; self.nodes[n].v = v; return n; }
+- (int)stop:(String *)what
+{
+    if (!self.broken) { self.broken = YES; [self fail:[String stringWithFormat:@"syntax error: %@ at byte %d", what, self.at]]; }
+    self.at = self.end;
+    return 0;
+}
+- (void)space
+{
+    for (;;) {
+        while (self.at < self.end && (self.bytes[self.at] == ' ' || self.bytes[self.at] == '\n' || self.bytes[self.at] == '\t' || self.bytes[self.at] == '\r')) { self.at += 1; }
+        if (self.at >= self.end || self.bytes[self.at] != '#') { return; }
+        BOOL odd = NO;
+        while (self.at < self.end && (self.bytes[self.at] != '\n' || odd)) { Byte c = self.bytes[self.at]; if (c == '\\') { odd = !odd; } else if (c != '\r' || !odd) { odd = NO; } self.at += 1; }
+    }
+}
+- (BOOL)take:(String *)s
+{
+    [self space];
+    int n = (int)s.length;
+    if (self.at + n > self.end) { return NO; }
+    for (int i = 0; i < n; i++) { if (self.bytes[self.at + i] != s[i]) { return NO; } }
+    self.at += n;
+    return YES;
+}
++ (BOOL)isLetter:(Byte)c { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
++ (BOOL)isDigit:(Byte)c { return c >= '0' && c <= '9'; }
+- (BOOL)takeWord:(String *)s
+{
+    int before = self.at;
+    if (![self take:s]) { return NO; }
+    if (self.at < self.end && ([Machine isLetter:self.bytes[self.at]] || [Machine isDigit:self.bytes[self.at]] || self.bytes[self.at] == ':')) { self.at = before; return NO; }
+    return YES;
+}
+- (BOOL)atName { [self space]; return self.at < self.end && [Machine isLetter:self.bytes[self.at]]; }
+- (Value)name
+{
+    [self space];
+    int start = self.at;
+    while (self.at < self.end && ([Machine isLetter:self.bytes[self.at]] || (self.at > start && [Machine isDigit:self.bytes[self.at]]) || (self.at > start && self.at + 2 < self.end && self.bytes[self.at] == ':' && self.bytes[self.at + 1] == ':' && [Machine isLetter:self.bytes[self.at + 2]]) || (self.at > start && self.bytes[self.at] == ':' && self.bytes[self.at - 1] == ':'))) { self.at += 1; }
+    if (self.at == start) { [self stop:@"a name was expected"]; }
+    return (Value){VString, self.at - start, start};
+}
+- (BOOL)is:(Value)name word:(String *)s
+{
+    if (name.len != (int)s.length) { return NO; }
+    for (int i = 0; i < name.len; i++) { if (self.bytes[(int)name.x + i] != s[i]) { return NO; } }
+    return YES;
+}
+// A scope keeps where its name lies in `bytes`; an entry of `envs` goes with each but functions.
+- (void)push:(Value)name kind:(int)kind
+{
+    [self.scopes addObject:(Scope){(int)name.x, kind, self.depth, name.len, 0}];
+    self.depth += 1;
+}
+- (int)seek:(Value)name kind:(int)kind arity:(int)arity
+{
+    for (int i = (int)self.scopes.count - 1; i >= self.scopeBase; i--) {
+        Scope s = self.scopes[i];
+        if (s.kind == 2 ? (kind == 1 && self.functions[s.function].arity == arity) : (s.kind == kind && (kind != 1 || arity == 0))) {
+            if ([self same:(Value){VString, s.arity, s.name} as:name]) { return i; }
+        }
+    }
+    return -1;
+}
+- (void)define
+{
+    Value name = [self name];
+    int function = (int)self.functions.count, before = self.depth, arity = 0, dollars = 0;
+    [self.functions addObject:(Function){0, 0, before, 1, 0}];
+    [self.scopes addObject:(Scope){(int)name.x, 2, before, name.len, function}];
+    int mark = (int)self.scopes.count;
+    if ([self take:@"("]) {
+        for (;;) {
+            BOOL dollar = [self take:@"$"];
+            Value p = [self name];
+            if (dollar) { [self.scopes addObject:(Scope){(int)p.x, 0, self.depth, p.len, 0}]; dollars |= 1 << MIN(arity, 30); }
+            [self push:p kind:1];
+            arity += 1;
+            if (![self take:@";"]) { break; }
+        }
+        if (![self take:@")"]) { [self stop:@"`)` was expected"]; }
+    }
+    if (![self take:@":"]) { [self stop:@"`:` was expected"]; }
+    self.functions[function].arity = arity; self.functions[function].dollars = dollars;
+    int body = [self pipe];
+    if (![self take:@";"]) { [self stop:@"`;` was expected"]; }
+    self.functions[function].body = body;
+    [self cutScopes:mark];
+    self.depth = before;
+}
+- (int)pipe
+{
+    int mark = (int)self.scopes.count;
+    while ([self takeWord:@"def"]) { [self define]; }
+    int a = [self operators:0];
+    if (!self.broken && [self at:'|' but:'=']) { self.at += 1; int b = [self pipe]; a = [self node:OPipe a:a b:b c:0 d:0]; }
+    [self cutScopes:mark];
+    return a;
+}
+// What stands between commas: `1 + 2 as $x | …` and `label $out | …` take all that follows.
+- (int)bound
+{
+    if ([self takeWord:@"label"]) {
+        int mark = (int)self.scopes.count;
+        [self take:@"$"];
+        Value name = [self name];
+        if (![self take:@"|"]) { [self stop:@"`|` was expected"]; }
+        [self push:name kind:3];
+        int body = [self pipe];
+        self.depth -= 1; [self cutScopes:mark];
+        return [self node:OLabel a:body b:0 c:0 d:0];
+    }
+    int a = [self operators:1];
+    return !self.broken && [self takeWord:@"as"] ? [self bind:a body:OBind extra:0] : a;
+}
+- (BOOL)at:(Byte)c but:(Byte)d
+{
+    [self space];
+    return self.at < self.end && self.bytes[self.at] == c && !(self.at + 1 < self.end && self.bytes[self.at + 1] == d);
+}
+// 0: `,`  1: `//`  2: `=` and the like  3: or  4: and  5: comparisons  6: + -  7: * / %
+- (int)operators:(int)least
+{
+    if (least == 0) {
+        int all = [self bound];
+        while (!self.broken && [self at:',' but:',']) { self.at += 1; int b = [self bound]; all = [self node:OComma a:all b:b c:0 d:0]; }
+        return all;
+    }
+    int a = [self postfixOnly];
+    while (!self.broken) {
+        [self space];
+        if (self.at >= self.end) { break; }
+        Byte c = self.bytes[self.at], d = self.at + 1 < self.end ? self.bytes[self.at + 1] : ' ', e = self.at + 2 < self.end ? self.bytes[self.at + 2] : ' ';
+        if (c == '/' && d == '/' && e != '=') {
+            if (least > 1) { break; }
+            self.at += 2; int b = [self operators:1]; a = [self node:OAlternative a:a b:b c:0 d:0]; continue;
+        }
+        if ((c == '=' && d != '=') || (c == '|' && d == '=') || ((c == '+' || c == '-' || c == '*' || c == '/' || c == '%') && d == '=') || (c == '/' && d == '/')) {
+            if (least > 2) { break; }
+            self.at += c == '=' ? 1 : c == '/' && d == '/' ? 3 : 2;
+            int b = [self operators:1];
+            a = [self node:OUpdate a:a b:b c:c == '/' && d == '/' ? '?' : (int)c d:0]; continue;
+        }
+        if (c == '=' || c == '!' || c == '<' || c == '>') {
+            if (least > 5 || (c == '!' && d != '=')) { break; }
+            int op = c == '=' ? 'e' : c == '!' ? 'n' : c == '<' ? (d == '=' ? 'l' : '<') : (d == '=' ? 'g' : '>');
+            self.at += d == '=' ? 2 : 1;
+            int b = [self operators:6]; a = [self node:OBinary a:a b:b c:op d:0]; continue;
+        }
+        if (c == '+' || c == '-') { if (least > 6) { break; } self.at += 1; int b = [self operators:7]; a = [self node:OBinary a:a b:b c:(int)c d:0]; continue; }
+        if (c == '*' || c == '/' || c == '%') { if (least > 7) { break; } self.at += 1; int b = [self operators:8]; a = [self node:OBinary a:a b:b c:(int)c d:0]; continue; }
+        if (c == 'o' && least <= 3 && [self takeWord:@"or"]) { int b = [self operators:4]; a = [self node:OOr a:a b:b c:0 d:0]; continue; }
+        if (c == 'a' && least <= 4 && [self takeWord:@"and"]) { int b = [self operators:5]; a = [self node:OAnd a:a b:b c:0 d:0]; continue; }
+        break;
+    }
+    return a;
+}
+- (int)bracket:(int)a
+{
+    if ([self take:@"]"]) { return [self node:OIterate a:a b:0 c:0 d:0]; }
+    int from = -1, to = -1;
+    if (![self at:':' but:' '] && ![self take:@":"]) { from = [self pipe]; if ([self take:@"]"]) { return [self node:OField a:a b:from c:0 d:0]; } if (![self take:@":"]) { return [self stop:@"`]` was expected"]; } }
+    else if (from < 0 && [self at:':' but:' ']) { [self take:@":"]; }
+    if (![self take:@"]"]) { to = [self pipe]; if (![self take:@"]"]) { return [self stop:@"`]` was expected"]; } }
+    return [self node:OSlice a:a b:from c:to d:0];
+}
+// What follows `as`: each name of the pattern gets an entry, bound to a path from the whole. `kind` is OBind, OReduce or OForeach.
+// `[$a] ?// {$b}` is read once for each pattern, all with the names of all; what does not work out with one goes on with the next.
+- (int)bind:(int)source body:(int)kind extra:(int)extra
+{
+    int mark = (int)self.scopes.count, before = self.depth, back = self.at, ways = 0;
+    MutableArray<int> *steps = [MutableArray array];
+    MutableArray<int> *starts = [MutableArray array];
+    self.depth += 1;
+    for (;;) { [self space]; [starts addObject:self.at]; [self pattern:0 into:steps top:before]; ways += 1; if (self.broken || ![self take:@"?//"]) { break; } }
+    if (self.broken) { return 0; }
+    int behind = self.at;
+    MutableArray<Value> *names = [MutableArray array];
+    for (int i = mark; i < (int)self.scopes.count; i++) { Scope s = self.scopes[i]; if (s.kind == 0) { [names addObject:(Value){VString, s.arity, s.name}]; } }
+    [self cutScopes:mark]; self.depth = before; self.at = back;
+    BOOL plain = ways == 1 && [self at:'$' but:' '];
+    int start = 0, first = -1, firstOut = -1, last = -1, lastOut = -1;
+    for (int w = 0; w < ways && !self.broken; w++) {
+        [steps removeAllObjects];
+        self.at = starts[w];
+        if (plain) { [self take:@"$"]; [self push:[self name] kind:0]; }
+        else {
+            self.depth += 1;
+            if (ways > 1) { for (Value name in names) { [steps addObject:[self constant:(Value){VNull, 0, 0}]]; [self push:name kind:0]; } }
+            [self pattern:0 into:steps top:before];
+        }
+        self.at = behind;
+        int a = 0, c = -1;
+        if (kind == OBind) { if (![self take:@"|"]) { [self stop:@"`|` was expected"]; } a = [self pipe]; }
+        else {
+            if (![self take:@"("]) { [self stop:@"`(` was expected"]; }
+            // the start does not see the variables
+            int now = self.depth; Array<Scope> *seen = [self.scopes subarrayWithRange:MakeRange((UInteger)mark, self.scopes.count - (UInteger)mark)];
+            [self cutScopes:mark]; self.depth = before;
+            start = [self pipe];
+            for (Scope s in seen) { [self.scopes addObject:s]; } self.depth = now;
+            if (![self take:@";"]) { [self stop:@"`;` was expected"]; }
+            a = [self pipe];
+            if (kind == OForeach && [self take:@";"]) { c = [self pipe]; }
+            if (![self take:@")"]) { [self stop:@"`)` was expected"]; }
+        }
+        for (int i = (int)steps.count - 1; i >= 0; i--) { a = [self node:OBind a:steps[i] b:a c:0 d:0]; if (c >= 0) { c = [self node:OBind a:steps[i] b:c c:0 d:0]; } }
+        [self cutScopes:mark];
+        self.depth = before;
+        if (w + 1 < ways) { a = [self node:OTry a:a b:-1 c:0 d:1]; if (c >= 0) { c = [self node:OTry a:c b:-1 c:0 d:1]; } }
+        if (w == 0) { first = a; firstOut = c; } else { self.nodes[last].b = a; if (c >= 0) { self.nodes[lastOut].b = c; } }
+        last = a; lastOut = c;
+    }
+    return kind == OBind ? [self node:OBind a:source b:first c:0 d:0] : [self node:(Op)kind a:source b:start c:first d:firstOut];
+}
+- (int)pattern:(int)path into:(MutableArray<int> *)steps top:(int)top
+{
+    // `path` is the entry, counted from the bottom, that holds what is taken apart: `top` for the whole
+    if ([self take:@"$"]) {
+        Value name = [self name];
+        [steps addObject:[self node:OVariable a:self.depth - 1 - top b:0 c:0 d:0]];
+        [self push:name kind:0];
+        return 0;
+    }
+    if ([self take:@"["]) {
+        for (int i = 0; !self.broken; i++) {
+            [steps addObject:[self node:OField a:[self node:OVariable a:self.depth - 1 - top b:0 c:0 d:0] b:[self constant:[self number:i]] c:0 d:0]];
+            int entry = self.depth; self.depth += 1;
+            [self pattern:0 into:steps top:entry];
+            if (![self take:@","]) { break; }
+        }
+        if (![self take:@"]"]) { [self stop:@"`]` was expected"]; }
+        return 0;
+    }
+    if (![self take:@"{"]) { return [self stop:@"a pattern was expected"]; }
+    while (!self.broken) {
+        int key = 0; BOOL named = NO; Value name = {VNull, 0, 0};
+        if ([self take:@"$"]) { name = [self name]; key = [self constant:name]; named = YES; }
+        else if ([self take:@"("]) { key = [self pipe]; [self take:@")"]; }
+        else if ([self at:'"' but:' ']) { key = [self quoted:NToString]; }
+        else { key = [self constant:[self name]]; }
+        if ([self isWrongKey:key]) { return [self stop:@"object keys must be strings"]; }
+        [steps addObject:[self node:OField a:[self node:OVariable a:self.depth - 1 - top b:0 c:0 d:0] b:key c:0 d:0]];
+        int entry = self.depth;
+        if (named) { [self push:name kind:0]; } else { self.depth += 1; }
+        if ([self take:@":"]) { [self pattern:0 into:steps top:entry]; }
+        if (![self take:@","]) { break; }
+    }
+    if (![self take:@"}"]) { [self stop:@"`}` was expected"]; }
+    return 0;
+}
+- (BOOL)isWrongKey:(int)n { return self.nodes[n].op == OConst && self.nodes[n].v.kind != VString; }
+- (int)native:(Native)f args:(int)from count:(int)n { return [self node:ONative a:(int)f b:from c:n d:0]; }
+- (int)oneArgument:(int)a { [self.kids addObject:a]; return (int)self.kids.count - 1; }
+// A string: its parts are added, the ones in `\(…)` after `format`.
+- (int)quoted:(int)format
+{
+    [self space];
+    int whole = -1; self.at += 1;
+    for (;;) {
+        // read a piece as JSON does, up to `"` or `\(`
+        int i = self.at; BOOL more = NO;
+        while (i < self.end && self.bytes[i] != '"') { if (self.bytes[i] == '\\') { if (i + 1 < self.end && self.bytes[i + 1] == '(') { more = YES; break; } i += 1; } i += 1; }
+        if (i >= self.end) { return [self stop:@"the string does not end"]; }
+        Byte was = self.bytes[i]; self.bytes[i] = '"';
+        int a = self.inputAt, b = self.inputEnd;
+        self.inputAt = self.at - 1; self.inputEnd = i + 1;
+        Value piece = [self readString];
+        self.inputAt = a; self.inputEnd = b; self.bytes[i] = was;
+        if (self.state != 0) { return [self stop:@"the string cannot be read"]; }
+        int n = [self constant:piece];
+        whole = whole < 0 ? n : piece.len == 0 ? whole : [self node:OBinary a:whole b:n c:'+' d:0];
+        self.at = i + 1;
+        if (!more) { return whole; }
+        self.at += 1;
+        int inner = [self pipe];
+        if (![self take:@")"]) { return [self stop:@"`)` was expected"]; }
+        int text = [self node:OPipe a:inner b:[self native:(Native)format args:0 count:0] c:0 d:0];
+        whole = [self node:OBinary a:whole b:text c:'+' d:0];
+    }
+}
+- (int)term
+{
+    [self space];
+    if (self.at >= self.end) { return [self stop:@"the filter ends too early"]; }
+    Byte c = self.bytes[self.at];
+    if (c == '.') {
+        self.at += 1;
+        Byte d = self.at < self.end ? self.bytes[self.at] : ' ';
+        if (d == '.') { self.at += 1; return [self node:ORecurse a:0 b:0 c:0 d:0]; }
+        int whole = [self node:OIdentity a:0 b:0 c:0 d:0];
+        if (d == '"') { return [self node:OField a:whole b:[self quoted:NToString] c:0 d:0]; }
+        if ([Machine isLetter:d]) { return [self node:OField a:whole b:[self constant:[self name]] c:0 d:0]; }
+        if (![Machine isDigit:d]) { return whole; }
+        self.at -= 1;
+    }
+    if ([Machine isDigit:c] || c == '.') {
+        int a = self.inputAt, b = self.inputEnd;
+        self.inputAt = self.at; self.inputEnd = self.end;
+        Value v = [self readNumber];
+        self.at = self.inputAt; self.inputAt = a; self.inputEnd = b;
+        return [self constant:v];
+    }
+    if (c == '"') { return [self quoted:NToString]; }
+    if (c == '@') {
+        self.at += 1; Value name = [self name]; int f = [self formatOf:name];
+        if (f < 0) { return [self stop:[String stringWithFormat:@"%@ is not a valid format", [self plain:name]]]; }
+        if ([self at:'"' but:' ']) { return [self quoted:f]; }
+        return [self native:(Native)f args:0 count:0];
+    }
+    if ([self take:@"("]) { int a = [self pipe]; if (![self take:@")"]) { return [self stop:@"`)` was expected"]; } return a; }
+    if ([self take:@"["]) {
+        if ([self take:@"]"]) { return [self constant:(Value){VArray, 0, 0}]; }
+        int a = [self pipe]; if (![self take:@"]"]) { return [self stop:@"`]` was expected"]; }
+        return [self node:OCollect a:a b:0 c:0 d:0];
+    }
+    if ([self take:@"{"]) { return [self pairs]; }
+    if ([self take:@"$"]) {
+        if ([self take:@"__loc__"]) {
+            int line = 1;
+            for (int i = self.scopeBase; i < self.at; i++) { if (self.bytes[i] == '\n') { line += 1; } }
+            Value o = [self put:[self text:@"<top-level>"] key:[self text:@"file"] in:[self object:4]];
+            return [self constant:[self put:[self number:line] key:[self text:@"line"] in:o]];
+        }
+        Value name = [self name];
+        int i = [self seek:name kind:0 arity:0];
+        if (i >= 0) { return [self node:OVariable a:self.depth - 1 - self.scopes[i].depth b:0 c:0 d:0]; }
+        if ([self is:name word:@"ENV"]) { return [self native:NEnv args:0 count:0]; }
+        return [self stop:[String stringWithFormat:@"$%@ is not defined", [self plain:name]]];
+    }
+    if (![self atName]) { return [self stop:@"something else was expected"]; }
+    if ([self takeWord:@"if"]) { return [self condition]; }
+    if ([self takeWord:@"try"]) {
+        int a = [self postfixOnly], b = -1;
+        if ([self takeWord:@"catch"]) { b = [self postfixOnly]; }
+        return [self node:OTry a:a b:b c:0 d:0];
+    }
+    BOOL reduce = [self takeWord:@"reduce"];
+    if (reduce || [self takeWord:@"foreach"]) {
+        int a = [self operators:1];
+        if (![self takeWord:@"as"]) { return [self stop:@"`as` was expected"]; }
+        return [self bind:a body:reduce ? OReduce : OForeach extra:0];
+    }
+    if ([self takeWord:@"def"]) {
+        int mark = (int)self.scopes.count; [self define]; int a = [self pipe];
+        [self cutScopes:mark]; return a;
+    }
+    if ([self takeWord:@"break"]) {
+        [self take:@"$"]; Value name = [self name]; int i = [self seek:name kind:3 arity:0];
+        if (i < 0) { return [self stop:[String stringWithFormat:@"$*label-%@ is not defined", [self plain:name]]]; }
+        return [self node:OBreak a:self.depth - 1 - self.scopes[i].depth b:0 c:0 d:0];
+    }
+    return [self call:[self name]];
+}
+// A term with what follows it, but not `as`.
+- (int)postfixOnly
+{
+    if ([self at:'-' but:'=']) { self.at += 1; int a = [self postfixOnly]; if (self.nodes[a].op == OConst && self.nodes[a].v.kind == VNumber) { return [self constant:[self minus:self.nodes[a].v]]; } return [self node:ONegate a:a b:0 c:0 d:0]; }
+    int a = [self term];
+    while (!self.broken) {
+        [self space];
+        if (self.at >= self.end) { break; }
+        Byte c = self.bytes[self.at];
+        if (c == '?' && !(self.at + 2 < self.end && self.bytes[self.at + 1] == '/' && self.bytes[self.at + 2] == '/')) { self.at += 1; a = [self node:OTry a:a b:-1 c:0 d:0]; continue; }
+        if (c == '.' && self.at + 1 < self.end && ([Machine isLetter:self.bytes[self.at + 1]] || self.bytes[self.at + 1] == '"')) {
+            self.at += 1; a = [self node:OField a:a b:self.bytes[self.at] == '"' ? [self quoted:NToString] : [self constant:[self name]] c:0 d:0]; continue;
+        }
+        if (c == '.' && self.at + 1 < self.end && self.bytes[self.at + 1] == '[') { self.at += 1; continue; }
+        if (c == '[') { self.at += 1; a = [self bracket:a]; continue; }
+        break;
+    }
+    return a;
+}
+- (int)formatOf:(Value)name
+{
+    for (UInteger i = 0; i < formatNames.count; i++) { if ([self is:name word:formatNames[i]]) { return formatKinds[i]; } }
+    return -1;
+}
+- (String *)plain:(Value)s
+{
+    MutableString *out = [MutableString string];
+    for (int i = 0; i < s.len; i++) { [out appendFormat:@"%c", self.bytes[(int)s.x + i]]; }
+    return [String stringWithFormat:@"%@", out];
+}
+- (int)condition
+{
+    int c = [self pipe];
+    if (![self takeWord:@"then"]) { return [self stop:@"`then` was expected"]; }
+    int a = [self pipe], b = -1;
+    if ([self takeWord:@"elif"]) { b = [self condition]; return [self node:OIf a:c b:a c:b d:0]; }
+    if ([self takeWord:@"else"]) { b = [self pipe]; } else { b = [self node:OIdentity a:0 b:0 c:0 d:0]; }
+    if (![self takeWord:@"end"]) { return [self stop:@"`end` was expected"]; }
+    return [self node:OIf a:c b:a c:b d:0];
+}
+- (int)pairs
+{
+    MutableArray<int> *all = [MutableArray array];
+    while (!self.broken && ![self at:'}' but:' '] && !(self.at < self.end && self.bytes[self.at] == '}')) {
+        int key = 0, value = -1;
+        if ([self take:@"$"]) {
+            BOOL loc = [self take:@"__loc__"];
+            if (loc) { self.at -= 8; value = [self term]; key = [self constant:[self text:@"__loc__"]]; }
+            else { Value name = [self name]; self.at -= name.len + 1; key = [self constant:name]; value = [self term]; if ([self at:':' but:':']) { key = value; } }
+        }
+        else if ([self take:@"("]) { key = [self pipe]; if (![self take:@")"]) { return [self stop:@"`)` was expected"]; } }
+        else if ([self at:'"' but:' '] || (self.at < self.end && (self.bytes[self.at] == '"' || self.bytes[self.at] == '@'))) { key = [self term]; }
+        else if (self.at < self.end && [Machine isDigit:self.bytes[self.at]]) { key = [self term]; }
+        else { key = [self constant:[self name]]; }
+        if ([self take:@":"]) {
+            value = [self operatorsInPair];
+        } else if (value < 0) { value = [self node:OField a:[self node:OIdentity a:0 b:0 c:0 d:0] b:key c:0 d:0]; }
+        if ([self isWrongKey:key]) { return [self stop:@"object keys must be strings"]; }
+        [all addObject:key]; [all addObject:value];
+        if (![self take:@","]) { break; }
+    }
+    if (![self take:@"}"]) { return [self stop:@"`}` was expected"]; }
+    int from = (int)self.kids.count;
+    for (int n in all) { [self.kids addObject:n]; }
+    return [self node:OObject a:0 b:from c:(int)all.count / 2 d:0];
+}
+// The value in `{a: 1 | 2}` goes up to a comma.
+- (int)operatorsInPair
+{
+    int a = [self operators:1];
+    if ([self at:'|' but:'=']) { self.at += 1; int b = [self operatorsInPair]; a = [self node:OPipe a:a b:b c:0 d:0]; }
+    return a;
+}
+- (int)call:(Value)name
+{
+    MutableArray<int> *args = [MutableArray array];
+    if ([self take:@"("]) {
+        for (;;) { [args addObject:[self pipe]]; if (self.broken || ![self take:@";"]) { break; } }
+        if (![self take:@")"]) { return [self stop:@"`)` was expected"]; }
+    }
+    int n = (int)args.count, i = [self seek:name kind:1 arity:n];
+    int from = (int)self.kids.count;
+    for (int a in args) { [self.kids addObject:a]; }
+    if (i >= 0) {
+        Scope s = self.scopes[i];
+        if (s.kind == 1) { return [self node:OClosure a:self.depth - 1 - s.depth b:0 c:0 d:0]; }
+        return [self node:OCall a:s.function b:from c:n d:self.depth - s.depth];
+    }
+    if (n == 0) {
+        if ([self is:name word:@"null"]) { return [self constant:(Value){VNull, 0, 0}]; }
+        if ([self is:name word:@"true"]) { return [self constant:(Value){VTrue, 0, 0}]; }
+        if ([self is:name word:@"false"]) { return [self constant:(Value){VFalse, 0, 0}]; }
+        if ([self is:name word:@"empty"]) { return [self node:OEmpty a:0 b:0 c:0 d:0]; }
+        if ([self is:name word:@"recurse"]) { return [self node:ORecurse a:0 b:0 c:0 d:0]; }
+        if ([self is:name word:@"inputs"]) { return [self node:OInputs a:0 b:0 c:0 d:0]; }
+    }
+    if ([self is:name word:@"range"] && n >= 1 && n <= 3) { return [self node:ORange a:0 b:from c:n d:0]; }
+    if (n == 1) {
+        if ([self is:name word:@"path"]) { return [self node:OPath a:args[0] b:0 c:0 d:0]; }
+        if ([self is:name word:@"last"]) { return [self node:OLast a:args[0] b:0 c:0 d:0]; }
+        if ([self is:name word:@"first"]) { return [self node:OLimit a:args[0] b:[self constant:[self number:1]] c:0 d:0]; }
+        if ([self is:name word:@"error"]) { return [self node:OPipe a:args[0] b:[self native:NError args:0 count:0] c:0 d:0]; }
+    }
+    if (n == 2 && [self is:name word:@"limit"]) { return [self node:OLimit a:args[1] b:args[0] c:0 d:0]; }
+    for (UInteger k = 0; k < nativeNames.count; k++) { if (nativeArity[k] == n && [self is:name word:nativeNames[k]]) { return [self native:(Native)k args:from count:n]; } }
+    if (n == 0) { for (UInteger k = 0; k < mathNames.count; k++) { if ([self is:name word:mathNames[k]]) { return [self native:(Native)(1000 + (int)k) args:from count:0]; } } }
+    if (n == 2) { for (UInteger k = 0; k < mathPairs.count; k++) { if ([self is:name word:mathPairs[k]]) { return [self native:(Native)(2000 + (int)k) args:from count:2]; } } }
+    if (n == 3 && [self is:name word:@"fma"]) { return [self native:(Native)3000 args:from count:3]; }
+    MutableString *full = [MutableString string];
+    [full appendString:[self plain:name]]; [full appendFormat:@"/%d", n];
+    for (UInteger k = 0; k + 1 < definitions.count; k += 2) {
+        if (![full isEqualToString:definitions[k]]) { continue; }
+        // it is read as if it stood alone, before all else
+        int at = self.at, end = self.end, base = self.scopeBase, depth = self.depth;
+        Value text = [self text:definitions[k + 1]];
+        self.at = (int)text.x; self.end = (int)text.x + text.len; self.scopeBase = 0; self.depth = 0;
+        self.scopeBase = (int)self.scopes.count;
+        [self takeWord:@"def"]; int function = (int)self.functions.count;
+        [self define];
+        // it stays known, at the bottom, for the next one who asks
+        Scope s = self.scopes.lastObject;
+        [self.scopes removeLastObject];
+        self.at = at; self.end = end; self.scopeBase = base; self.depth = depth;
+        s.function = function; s.depth = 0;
+        return [self node:OCall a:function b:from c:n d:depth];
+    }
+    return [self stop:[String stringWithFormat:@"%@ is not defined", full]];
+}
+// Which nodes always have one result. All are taken for such, and what is not is found until nothing changes.
+- (void)singles
+{
+    BOOL changed = YES;
+    while (changed) {
+        changed = NO;
+        for (int i = 0; i < (int)self.nodes.count; i++) {
+            Node d = self.nodes[i];
+            if (d.one == 0) { continue; }
+            BOOL one = YES;
+            switch (d.op) {
+                case OIdentity: case OConst: case OCollect: case OVariable: break;
+                case ONegate: one = self.nodes[d.a].one != 0; break;
+                case OField: case OPipe: case OBinary: case OAnd: case OOr: case OAlternative: case OBind: one = self.nodes[d.a].one != 0 && self.nodes[d.b].one != 0; break;
+                case OSlice: one = self.nodes[d.a].one != 0 && (d.b < 0 || self.nodes[d.b].one != 0) && (d.c < 0 || self.nodes[d.c].one != 0); break;
+                case OIf: one = self.nodes[d.a].one != 0 && self.nodes[d.b].one != 0 && self.nodes[d.c].one != 0; break;
+                case OReduce: one = self.nodes[d.b].one != 0; break;
+                case OUpdate: one = d.c == '|' || self.nodes[d.b].one != 0; break;
+                case OObject: for (int j = 0; j < 2 * d.c; j++) { if (self.nodes[self.kids[d.b + j]].one == 0) { one = NO; } } break;
+                case ONative: for (int j = 0; j < d.c; j++) { if (self.nodes[self.kids[d.b + j]].one == 0) { one = NO; } } break;
+                case OCall: {
+                    Function f = self.functions[d.a];
+                    one = self.nodes[f.body].one != 0;
+                    for (int j = 0; j < d.c; j++) { if ((f.dollars >> j & 1) != 0 && self.nodes[self.kids[d.b + j]].one == 0) { one = NO; } }
+                    break;
+                }
+                default: one = NO; break;
+            }
+            if (!one) { self.nodes[i].one = 0; changed = YES; }
+        }
+    }
+}
+@end

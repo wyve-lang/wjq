@@ -1,0 +1,509 @@
+// Regular expressions, in the way of Oniguruma with the syntax of Perl. A pattern becomes a program whose jumps are relative, so a part of it
+// can be repeated by copying it; `run` goes through it and tries the other ways, last one first, when one does not work out.
+typedef enum : int { RChar, RAny, RAll, RSet, RSplit, RJump, RSave, RMark, RAgain, RBegin, REnd, RLineBegin, RLineEnd, RLastLine, RWord, RNotWord, RLook, RBehind, RAtomic, RBack, RDone, RHere } RegexOp;
+typedef struct { int op; int a; int b; int c; } Inst;     // RSplit: first go a, then b. RLook, RBehind, RAtomic: a steps follow, b: must not match
+typedef struct { int from; int count; int negative; int fold; } Set;
+typedef struct { int kind; int a; int b; } Way;           // 0: go on at `a` with `b`; 1: slot `a` was `b`
+
+@interface Regex : Struct
+@property MutableArray<Byte> *text;           // the pattern
+@property int at;
+@property MutableArray<Inst> *code;
+@property MutableArray<int> *ranges;
+@property MutableArray<Set> *sets;
+@property MutableArray<int> *names;           // of each group: where its name begins in the pattern, and how long it is
+@property int groups;
+@property int marks;
+@property BOOL fold;
+@property BOOL dotAll;
+@property BOOL extended;
+@property BOOL single;
+@property BOOL notEmpty;
+@property BOOL bad;
+@property int reason;
+@property MutableArray<int> *slots;
+@property MutableArray<Way> *ways;
+@property int begin;                          // where the text lies in the bytes that are searched, and where it ends
+@property int end;
+@property int start;
++ (int)stepIn:(Byte)b;
++ (String *)reason:(int)n;
+- (void)emit:(int)op a:(int)a b:(int)b;
+- (void)insert:(Inst)i at:(int)at;
+- (int)alternatives;
+- (void)sequence;
+- (void)atom;
+- (void)repeatFrom:(int)from least:(int)least most:(int)most lazy:(BOOL)lazy own:(BOOL)own;
+- (int)next;
+- (void)range:(int)a to:(int)b;
+- (BOOL)classes:(int)letter;
+- (void)set;
+- (int)escape:(int)c;
+- (void)named:(BOOL)negative;
+- (BOOL)within:(int)set of:(int)c;
+@bounds(pattern: n)
+- (BOOL)read:(const Byte *)pattern length:(UInteger)n flags:(String *)flags;
+@bounds(bytes: n)
++ (int)letterIn:(const Byte *)bytes length:(UInteger)n at:(int)i;
+@bounds(bytes: n)
+- (BOOL)wordIn:(const Byte *)bytes length:(UInteger)n around:(int)i;
+@bounds(bytes: n)
+- (int)run:(int)pc in:(const Byte *)bytes length:(UInteger)n at:(int)i until:(int)limit;
+@bounds(bytes: n)
+- (BOOL)find:(const Byte *)bytes length:(UInteger)n from:(int)from;
+@end
+
+@implementation Regex
++ (int)lower:(int)c
+{
+    if (c < 128) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+    if ((c >= 0xC0 && c <= 0xDE && c != 0xD7) || (c >= 0x391 && c <= 0x3A9) || (c >= 0x410 && c <= 0x42F)) { return c + 32; }
+    if (c >= 0x400 && c <= 0x40F) { return c + 80; }
+    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177)) { return c | 1; }
+    return c;
+}
++ (int)upper:(int)c
+{
+    if (c < 128) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
+    if ((c >= 0xE0 && c <= 0xFE && c != 0xF7) || (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) || (c >= 0x430 && c <= 0x44F)) { return c - 32; }
+    if (c >= 0x450 && c <= 0x45F) { return c - 80; }
+    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177)) { return c & ~1; }
+    return c;
+}
++ (BOOL)isWord:(int)c
+{
+    if (c < 128) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+    return c == 0xAA || c == 0xB5 || c == 0xBA || (c >= 0xC0 && c != 0xD7 && c != 0xF7 && !(c >= 0x2000 && c <= 0x2BFF) && !(c >= 0x3000 && c <= 0x3004) && !(c >= 0x3008 && c <= 0x3020) && !(c >= 0xFF01 && c <= 0xFF0F) && c != 0xFFFD && !(c >= 0x1F000 && c <= 0x1FAFF));
+}
++ (String *)reason:(int)n
+{
+    switch (n) {
+        case 1: return @"end pattern with unmatched parenthesis";
+        case 2: return @"unmatched close parenthesis";
+        case 3: return @"premature end of char-class";
+        case 4: return @"target of repeat operator is not specified";
+        case 5: return @"end pattern at escape";
+        case 6: return @"undefined group option";
+        case 7: return @"empty range in char class";
+        case 8: return @"upper is smaller than lower in repeat range";
+        case 9: return @"group name is empty";
+        case 10: return @"undefined name reference";
+        default: return @"invalid pattern";
+    }
+}
+- (void)fail:(int)n { if (!self.bad) { self.bad = YES; self.reason = n; } }
+- (void)emit:(int)op a:(int)a b:(int)b { [self.code addObject:(Inst){op, a, b, 0}]; }
+- (void)insert:(Inst)x at:(int)at
+{
+    [self.code addObject:x];
+    for (int i = (int)self.code.count - 1; i > at; i--) { self.code[i] = self.code[i - 1]; }
+    self.code[at] = x;
+}
+- (BOOL)atByte:(Byte)c { return self.at < (int)self.text.count && self.text[self.at] == c; }
+// The next letter of the pattern.
+- (int)next
+{
+    int n = (int)self.text.count;
+    if (self.at >= n) { self.bad = YES; return 0; }
+    int c = (int)self.text[self.at], more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3, x = more == 0 ? c : c & (0x3F >> more);
+    self.at += 1;
+    for (int j = 0; j < more && self.at < n; j++) { x = x << 6 | ((int)self.text[self.at] & 0x3F); self.at += 1; }
+    return x;
+}
+// `a|b`: where it began, so that what follows can wrap it.
+- (int)alternatives
+{
+    int from = (int)self.code.count; BOOL fold = self.fold, dotAll = self.dotAll, extended = self.extended;
+    [self sequence];
+    if ([self atByte:'|'] && !self.bad) {
+        self.at += 1;
+        [self insert:(Inst){RSplit, 1, (int)self.code.count - from + 2, 0} at:from];
+        int jump = (int)self.code.count;
+        [self emit:RJump a:0 b:0];
+        [self alternatives];
+        self.code[jump].a = (int)self.code.count - jump;
+    }
+    self.fold = fold; self.dotAll = dotAll; self.extended = extended;
+    return from;
+}
+- (void)sequence
+{
+    while (self.at < (int)self.text.count && !self.bad && ![self atByte:'|'] && ![self atByte:')']) {
+        if (self.extended) {
+            Byte c = self.text[self.at];
+            if (c == ' ' || (c >= 9 && c <= 13)) { self.at += 1; continue; }
+            if (c == '#') { while (self.at < (int)self.text.count && self.text[self.at] != '\n') { self.at += 1; } continue; }
+        }
+        int from = (int)self.code.count;
+        [self atom];
+        while (self.at < (int)self.text.count && !self.bad) {
+            Byte c = self.text[self.at]; int least = 0, most = -1;
+            if (c == '*') { self.at += 1; } else if (c == '+') { least = 1; self.at += 1; } else if (c == '?') { most = 1; self.at += 1; }
+            else if (c == '{') {
+                int back = self.at, n = 0, digits = 0; BOOL two = NO, any = NO; least = 0; self.at += 1;
+                while (self.at < (int)self.text.count && self.text[self.at] != '}') {
+                    Byte d = self.text[self.at]; self.at += 1;
+                    if (d == ',' && !two) { two = YES; least = n; any = digits > 0; n = 0; digits = 0; continue; }
+                    if (d < '0' || d > '9' || digits > 5) { digits = -1; break; }
+                    n = n * 10 + ((int)d - 48); digits += 1;
+                }
+                if (digits < 0 || !(self.at < (int)self.text.count) || !any && (two || digits == 0)) { self.at = back; break; }
+                self.at += 1;
+                if (two) { most = digits > 0 ? n : -1; } else { least = n; most = n; }
+                if (least > 100000 || most > 100000 || (most >= 0 && most < least)) { [self fail:8]; return; }
+            } else { break; }
+            BOOL lazy = NO, own = NO;
+            if ([self atByte:'?']) { lazy = YES; self.at += 1; } else if ([self atByte:'+'] && c != '{') { own = YES; self.at += 1; }
+            [self repeatFrom:from least:least most:most lazy:lazy own:own];
+        }
+    }
+}
+- (void)repeatFrom:(int)from least:(int)least most:(int)most lazy:(BOOL)lazy own:(BOOL)own
+{
+    int n = (int)self.code.count - from;
+    MutableArray<Inst> *body = [MutableArray array];
+    for (int i = 0; i < n; i++) { [body addObject:self.code[from + i]]; }
+    [self.code removeObjectsInRange:MakeRange((UInteger)from, (UInteger)n)];
+    if (n * (least + (most < 0 ? 1 : most - least)) > 200000) { self.bad = YES; return; }
+    for (int k = 0; k < least; k++) { for (Inst i in body) { [self.code addObject:i]; } }
+    if (most < 0) {
+        int mark = self.marks; self.marks += 1;
+        [self emit:RSplit a:lazy ? n + 3 : 1 b:lazy ? 1 : n + 3];
+        [self emit:RMark a:mark b:0];
+        for (Inst i in body) { [self.code addObject:i]; }
+        [self emit:RAgain a:-(n + 2) b:mark];
+    } else {
+        int left = most - least;
+        for (int k = 0; k < left; k++) {
+            int out = (left - k) * (n + 1);
+            [self emit:RSplit a:lazy ? out : 1 b:lazy ? 1 : out];
+            for (Inst i in body) { [self.code addObject:i]; }
+        }
+    }
+    if (own) { [self emit:RDone a:0 b:0]; [self insert:(Inst){RAtomic, (int)self.code.count - from, 0, 0} at:from]; }
+}
+- (void)range:(int)a to:(int)b { [self.ranges addObject:a]; [self.ranges addObject:b]; }
+// `\d`, `\w` and the like, as ranges.
+- (BOOL)classes:(int)c
+{
+    switch (c) {
+        case 'd': [self range:'0' to:'9']; return YES;
+        case 'D': [self range:0 to:47]; [self range:58 to:0x10FFFF]; return YES;
+        case 's': [self range:9 to:13]; [self range:32 to:32]; [self range:0x85 to:0x85]; [self range:0xA0 to:0xA0]; [self range:0x1680 to:0x1680]; [self range:0x2000 to:0x200A]; [self range:0x2028 to:0x2029]; [self range:0x202F to:0x202F]; [self range:0x205F to:0x205F]; [self range:0x3000 to:0x3000]; return YES;
+        case 'S': [self range:0 to:8]; [self range:14 to:31]; [self range:33 to:0x84]; [self range:0x86 to:0x9F]; [self range:0xA1 to:0x167F]; [self range:0x1681 to:0x1FFF]; [self range:0x200B to:0x2027]; [self range:0x202A to:0x202E]; [self range:0x2030 to:0x205E]; [self range:0x2060 to:0x2FFF]; [self range:0x3001 to:0x10FFFF]; return YES;
+        case 'w': [self range:-1 to:-1]; return YES;
+        case 'W': [self range:-2 to:-2]; return YES;
+        default: return NO;
+    }
+}
+- (int)hex:(int)most
+{
+    int n = 0, k = 0; BOOL braces = [self atByte:'{'];
+    if (braces) { self.at += 1; most = 8; }
+    while (k < most && self.at < (int)self.text.count) {
+        int c = (int)self.text[self.at], d = c >= '0' && c <= '9' ? c - 48 : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 87 : -1;
+        if (d < 0) { break; }
+        n = (n & 0xFFFFFF) * 16 + d; k += 1; self.at += 1;
+    }
+    if (braces) { if ([self atByte:'}']) { self.at += 1; } else { self.bad = YES; } }
+    return n;
+}
+// A letter that is written with a backslash.
+- (int)escape:(int)c
+{
+    switch (c) {
+        case 'n': return 10; case 't': return 9; case 'r': return 13; case 'f': return 12; case 'a': return 7; case 'e': return 27;
+        case 'x': return [self hex:2];
+        case '0': { int n = 0; for (int k = 0; k < 2 && self.at < (int)self.text.count && self.text[self.at] >= '0' && self.text[self.at] <= '7'; k++) { n = n * 8 + ((int)self.text[self.at] - 48); self.at += 1; } return n; }
+        default: return c;
+    }
+}
+- (BOOL)isNext:(String *)s
+{
+    if (self.at + (int)s.length > (int)self.text.count) { return NO; }
+    for (UInteger i = 0; i < s.length; i++) { int a = (int)self.text[self.at + (int)i], b = (int)s[i]; if ([Regex lower:a] != [Regex lower:b]) { return NO; } }
+    self.at += (int)s.length;
+    return YES;
+}
+// `alpha`, `Lu` and the like: what `[:alpha:]` and `\p{Lu}` hold.
+- (void)named:(BOOL)negative
+{
+    int from = (int)self.ranges.count;
+    if ([self isNext:@"alnum"]) { [self range:'0' to:'9']; [self range:'a' to:'z']; [self range:'A' to:'Z']; [self range:-3 to:-3]; }
+    else if ([self isNext:@"alpha"] || [self isNext:@"letter"]) { [self range:'a' to:'z']; [self range:'A' to:'Z']; [self range:-3 to:-3]; }
+    else if ([self isNext:@"digit"] || [self isNext:@"Nd"]) { [self range:'0' to:'9']; }
+    else if ([self isNext:@"upper"] || [self isNext:@"Lu"]) { [self range:'A' to:'Z']; [self range:0xC0 to:0xD6]; [self range:0xD8 to:0xDE]; [self range:0x391 to:0x3A9]; [self range:0x400 to:0x42F]; }
+    else if ([self isNext:@"lower"] || [self isNext:@"Ll"]) { [self range:'a' to:'z']; [self range:0xDF to:0xF6]; [self range:0xF8 to:0xFF]; [self range:0x3B1 to:0x3C9]; [self range:0x430 to:0x45F]; }
+    else if ([self isNext:@"space"]) { [self classes:'s']; }
+    else if ([self isNext:@"xdigit"]) { [self range:'0' to:'9']; [self range:'a' to:'f']; [self range:'A' to:'F']; }
+    else if ([self isNext:@"word"]) { [self classes:'w']; }
+    else if ([self isNext:@"blank"]) { [self range:9 to:9]; [self range:32 to:32]; }
+    else if ([self isNext:@"cntrl"]) { [self range:0 to:31]; [self range:127 to:159]; }
+    else if ([self isNext:@"ascii"]) { [self range:0 to:127]; }
+    else if ([self isNext:@"punct"] || [self isNext:@"P"]) { [self range:33 to:47]; [self range:58 to:64]; [self range:91 to:96]; [self range:123 to:126]; [self range:0xA1 to:0xBF]; [self range:0x2010 to:0x2027]; [self range:0x2030 to:0x205E]; [self range:0x3001 to:0x3003]; [self range:0x3008 to:0x3011]; }
+    else if ([self isNext:@"graph"]) { [self range:33 to:126]; [self range:0xA1 to:0x1FFF]; [self range:0x2010 to:0x2027]; [self range:0x2030 to:0x205E]; [self range:0x2070 to:0x2FFF]; [self range:0x3001 to:0x10FFFF]; }
+    else if ([self isNext:@"print"]) { [self range:32 to:126]; [self range:0xA0 to:0x10FFFF]; }
+    else if ([self isNext:@"L"]) { [self range:'a' to:'z']; [self range:'A' to:'Z']; [self range:-3 to:-3]; }
+    else if ([self isNext:@"N"]) { [self range:'0' to:'9']; [self range:0xB2 to:0xB3]; [self range:0xB9 to:0xB9]; [self range:0xBC to:0xBE]; [self range:0x2070 to:0x2189]; }
+    else { self.bad = YES; }
+    if (negative) {
+        // a set of its own, which is not in it
+        int count = (int)self.ranges.count - from;
+        [self.sets addObject:(Set){from, count, 1, 0}];
+        // it lies in the ranges of the set around it, so it goes behind a sign that says how many to leave out
+        [self.ranges addObject:-10 - ((int)self.sets.count - 1)]; [self.ranges addObject:count];
+    }
+}
+// `[…]`, from behind the `[`.
+- (void)set
+{
+    MutableArray<int> *mine = [MutableArray array];
+    BOOL negative = NO, first = YES;
+    if ([self atByte:'^']) { negative = YES; self.at += 1; }
+    while (!self.bad && (first || ![self atByte:']'])) {
+        first = NO;
+        int from = (int)self.ranges.count;
+        int c = [self next];
+        if (c == '[' && [self atByte:':']) {
+                self.at += 1; BOOL not = [self atByte:'^']; if (not) { self.at += 1; }
+                [self named:not]; if (![self isNext:@":]"]) { self.bad = YES; }
+        } else {
+            BOOL done = NO;
+            if (c == '\\') {
+                c = [self next];
+                if (c == 'p' || c == 'P') { BOOL not = c == 'P'; if ([self atByte:'{']) { self.at += 1; } if ([self atByte:'^']) { not = !not; self.at += 1; } [self named:not]; if ([self atByte:'}']) { self.at += 1; } done = YES; }
+                else if ([self classes:c]) { done = YES; }
+                else { c = c == 'b' ? 8 : [self escape:c]; }
+            }
+            if (!done) {
+                int d = c;
+                if (self.at + 1 < (int)self.text.count && self.text[self.at] == '-' && self.text[self.at + 1] != ']') {
+                    int back = self.at; self.at += 1; d = [self next];
+                    if (d == '\\') { d = [self next]; if (d == 'd' || d == 'w' || d == 's' || d == 'D' || d == 'W' || d == 'S') { self.at = back; d = c; } else { d = [self escape:d]; } }
+                    if (d < c) { [self fail:7]; }
+                }
+                [self range:c to:d];
+            }
+        }
+        for (int i = from; i < (int)self.ranges.count; i++) { [mine addObject:self.ranges[i]]; }
+    }
+    if (![self atByte:']']) { self.bad = NO; [self fail:3]; return; }
+    self.at += 1;
+    int from = (int)self.ranges.count;
+    for (int x in mine) { [self.ranges addObject:x]; }
+    [self.sets addObject:(Set){from, (int)mine.count, negative ? 1 : 0, self.fold ? 1 : 0}];
+}
+- (BOOL)inside:(int)set of:(int)c
+{
+    Set s = self.sets[set];
+    for (int i = s.from; i < s.from + s.count; i += 2) {
+        int a = self.ranges[i], b = self.ranges[i + 1];
+        if (a >= 0) { if (c >= a && c <= b) { return YES; } continue; }
+        if (a == -1) { if ([Regex isWord:c]) { return YES; } continue; }
+        if (a == -2) { if (![Regex isWord:c]) { return YES; } continue; }
+        if (a == -3) { if (c >= 128 && [Regex isWord:c]) { return YES; } continue; }
+        if ([self within:-10 - a of:c]) { return YES; }
+    }
+    return NO;
+}
+- (BOOL)within:(int)set of:(int)c
+{
+    Set s = self.sets[set];
+    BOOL there = [self inside:set of:c];
+    if (!there && s.fold != 0) { there = [self inside:set of:[Regex lower:c]]; if (!there) { there = [self inside:set of:[Regex upper:c]]; } }
+    return there == (s.negative == 0);
+}
+- (void)atom
+{
+    int c = [self next];
+    switch (c) {
+        case '.': [self emit:self.dotAll ? RAll : RAny a:0 b:0]; return;
+        case '^': [self emit:self.single ? RBegin : RLineBegin a:0 b:0]; return;
+        case '$': [self emit:self.single ? RLastLine : RLineEnd a:0 b:0]; return;
+        case '[': [self set]; [self emit:RSet a:(int)self.sets.count - 1 b:0]; return;
+        case '*': case '+': case '?': [self fail:4]; return;
+        case '(': {
+            int from = (int)self.code.count, op = -1, group = -1; BOOL not = NO;
+            BOOL fold = self.fold, dotAll = self.dotAll, extended = self.extended;
+            if ([self atByte:'?']) {
+                self.at += 1; int d = [self next];
+                if (d == ':') { }
+                else if (d == '=' || d == '!') { op = RLook; not = d == '!'; }
+                else if (d == '>') { op = RAtomic; }
+                else if (d == '#') { while (self.at < (int)self.text.count && self.text[self.at] != ')') { self.at += 1; } self.at += 1; return; }
+                else if ((d == '<' || d == 'P') && ([self atByte:'='] || [self atByte:'!']) ) { op = RBehind; not = [self atByte:'!']; self.at += 1; }
+                else if (d == '<' || d == 'P' || d == '\'') {
+                    if (d == 'P') { self.at += 1; }
+                    int start = self.at;
+                    while (self.at < (int)self.text.count && self.text[self.at] != '>' && self.text[self.at] != '\'') { self.at += 1; }
+                    group = self.groups; self.groups += 1; [self.names addObject:start]; [self.names addObject:self.at - start];
+                    if (self.at == start) { [self fail:9]; }
+                    self.at += 1;
+                } else {
+                    BOOL on = YES;
+                    for (;;) {
+                        if (d == '-') { on = NO; } else if (d == 'i') { self.fold = on; } else if (d == 'x') { self.extended = on; } else if (d == 's') { self.dotAll = on; } else if (d == 'm') { self.single = !on; }
+                        else if (d == ')') { return; } else if (d == ':') { break; } else { [self fail:6]; return; }
+                        if (self.bad) { return; }
+                        d = [self next];
+                    }
+                }
+            } else { group = self.groups; self.groups += 1; [self.names addObject:0]; [self.names addObject:0]; }
+            if (group >= 0) { [self emit:RSave a:2 * group + 2 b:0]; }
+            [self alternatives];
+            if (![self atByte:')']) { [self fail:1]; return; }
+            self.at += 1; self.fold = fold; self.dotAll = dotAll; self.extended = extended;
+            if (group >= 0) { [self emit:RSave a:2 * group + 3 b:0]; }
+            if (op >= 0) { [self emit:op == RBehind ? RHere : RDone a:0 b:0]; [self insert:(Inst){op, (int)self.code.count - from, not ? 1 : 0, 0} at:from]; }
+            return;
+        }
+        case '\\': {
+            if (self.at >= (int)self.text.count) { [self fail:5]; return; }
+            int d = [self next];
+            switch (d) {
+                case 'b': [self emit:RWord a:0 b:0]; return;
+                case 'B': [self emit:RNotWord a:0 b:0]; return;
+                case 'A': [self emit:RBegin a:0 b:0]; return;
+                case 'z': [self emit:REnd a:0 b:0]; return;
+                case 'R': {
+                    [self emit:RSplit a:1 b:4]; [self emit:RChar a:13 b:0]; [self emit:RChar a:10 b:0]; [self emit:RJump a:2 b:0];
+                    int from = (int)self.ranges.count; [self range:10 to:13]; [self range:0x85 to:0x85]; [self range:0x2028 to:0x2029];
+                    [self.sets addObject:(Set){from, 6, 0, 0}]; [self emit:RSet a:(int)self.sets.count - 1 b:0]; return;
+                }
+                case 'Z': [self emit:RLastLine a:0 b:0]; return;
+                case 'G': [self emit:RBegin a:1 b:0]; return;
+                case 'p': case 'P': {
+                    BOOL not = d == 'P'; if ([self atByte:'{']) { self.at += 1; } if ([self atByte:'^']) { not = !not; self.at += 1; }
+                    int from = (int)self.ranges.count; [self named:NO]; if ([self atByte:'}']) { self.at += 1; }
+                    [self.sets addObject:(Set){from, (int)self.ranges.count - from, not ? 1 : 0, 0}]; [self emit:RSet a:(int)self.sets.count - 1 b:0]; return;
+                }
+                case 'k': {
+                    self.at += 1; int start = self.at;
+                    while (self.at < (int)self.text.count && self.text[self.at] != '>' && self.text[self.at] != '\'') { self.at += 1; }
+                    int n = self.at - start; self.at += 1;
+                    for (int g = 0; g < self.groups; g++) {
+                        if (self.names[2 * g + 1] != n) { continue; }
+                        BOOL same = YES; for (int j = 0; j < n; j++) { if (self.text[self.names[2 * g] + j] != self.text[start + j]) { same = NO; } }
+                        if (same) { [self emit:RBack a:g b:self.fold ? 1 : 0]; return; }
+                    }
+                    [self fail:10]; return;
+                }
+                default: break;
+            }
+            if (d >= '1' && d <= '9' && d - 48 <= self.groups) { [self emit:RBack a:d - 49 b:self.fold ? 1 : 0]; return; }
+            int from = (int)self.ranges.count;
+            if ([self classes:d]) { [self.sets addObject:(Set){from, (int)self.ranges.count - from, 0, 0}]; [self emit:RSet a:(int)self.sets.count - 1 b:0]; return; }
+            c = [self escape:d]; break;
+        }
+        default: break;
+    }
+    if (self.fold && [Regex lower:c] != [Regex upper:c]) { [self emit:RChar a:[Regex lower:c] b:1]; } else { [self emit:RChar a:c b:0]; }
+}
+- (BOOL)read:(const Byte *)pattern length:(UInteger)n flags:(String *)flags
+{
+    for (UInteger i = 0; i < n; i++) { [self.text addObject:pattern[i]]; }
+    self.single = YES;
+    for (Byte c in flags) {
+        if (c == 'i') { self.fold = YES; } else if (c == 'x') { self.extended = YES; } else if (c == 's') { self.single = YES; } else if (c == 'p') { self.single = YES; self.dotAll = YES; } else if (c == 'n') { self.notEmpty = YES; }
+    }
+    [self alternatives];
+    if (self.at < (int)self.text.count) { [self fail:2]; }
+    [self emit:RDone a:0 b:0];
+    return !self.bad;
+}
++ (int)letterIn:(const Byte *)bytes length:(UInteger)n at:(int)i
+{
+    int c = (int)bytes[i];
+    if (c < 0x80) { return c; }
+    int more = c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3, x = c & (0x3F >> more);
+    for (int j = 1; j <= more && (UInteger)(i + j) < n; j++) { x = x << 6 | ((int)bytes[i + j] & 0x3F); }
+    return x;
+}
++ (int)stepIn:(Byte)b { int c = (int)b; return c < 0xC0 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
+- (BOOL)wordIn:(const Byte *)bytes length:(UInteger)n around:(int)i
+{
+    BOOL before = NO, after = NO;
+    if (i > self.begin) { int j = i - 1; while (j > self.begin && ((int)bytes[j] & 0xC0) == 0x80) { j -= 1; } before = [Regex isWord:[Regex letterIn:bytes length:n at:j]]; }
+    if (i < self.end) { after = [Regex isWord:[Regex letterIn:bytes length:n at:i]]; }
+    return before != after;
+}
+- (void)put:(int)x slot:(int)s { [self.ways addObject:(Way){1, s, self.slots[s]}]; self.slots[s] = x; }
+// Where the match from `i` on ends, or -1. `limit`: where a look behind has to end.
+- (int)run:(int)pc in:(const Byte *)bytes length:(UInteger)n at:(int)i until:(int)limit
+{
+    int floor = (int)self.ways.count, end = self.end, marks = 2 * self.groups + 2;
+    for (;;) {
+        Inst x = self.code[pc]; BOOL good = YES;
+        switch ((RegexOp)x.op) {
+            case RChar: {
+                if (i >= end) { good = NO; break; }
+                if (x.b == 0 && x.a < 0x80) { good = (int)bytes[i] == x.a; if (good) { i += 1; pc += 1; } break; }
+                int c = [Regex letterIn:bytes length:n at:i]; good = c == x.a || (x.b != 0 && [Regex lower:c] == x.a);
+                if (good) { i = MIN(i + [Regex stepIn:bytes[i]], end); pc += 1; }
+                break;
+            }
+            case RAny: case RAll:
+                if (i >= end || (x.op == RAny && bytes[i] == '\n')) { good = NO; break; }
+                i = MIN(i + [Regex stepIn:bytes[i]], end); pc += 1; break;
+            case RSet:
+                if (i >= end || ![self within:x.a of:[Regex letterIn:bytes length:n at:i]]) { good = NO; break; }
+                i = MIN(i + [Regex stepIn:bytes[i]], end); pc += 1; break;
+            case RSplit: [self.ways addObject:(Way){0, pc + x.b, i}]; pc += x.a; break;
+            case RJump: pc += x.a; break;
+            case RSave: [self put:i slot:x.a]; pc += 1; break;
+            case RMark: [self put:i slot:marks + x.a]; pc += 1; break;
+            case RAgain: pc += self.slots[marks + x.b] == i ? 1 : x.a; break;
+            case RBegin: good = i == (x.a == 1 ? self.start : self.begin); pc += 1; break;
+            case REnd: good = i == end; pc += 1; break;
+            case RLastLine: good = i == end || (i == end - 1 && bytes[i] == '\n'); pc += 1; break;
+            case RLineBegin: good = i == self.begin || (bytes[i - 1] == '\n' && i < end); pc += 1; break;
+            case RLineEnd: good = i == end || bytes[i] == '\n'; pc += 1; break;
+            case RWord: good = [self wordIn:bytes length:n around:i]; pc += 1; break;
+            case RNotWord: good = ![self wordIn:bytes length:n around:i]; pc += 1; break;
+            case RLook: case RAtomic: case RBehind: {
+                int before = (int)self.ways.count, to = -1;
+                if (x.op == RBehind) { for (int j = i; j >= self.begin && to < 0; j--) { if (j == end || ((int)bytes[j] & 0xC0) != 0x80) { to = [self run:pc + 1 in:bytes length:n at:j until:i]; } } }
+                else { to = [self run:pc + 1 in:bytes length:n at:i until:-1]; }
+                good = (to >= 0) == (x.b == 0);
+                // what it tried is over, but what it wrote down can still be taken back
+                int kept = before;
+                for (int k = before; k < (int)self.ways.count; k++) { Way w = self.ways[k]; if (w.kind == 1) { self.ways[kept] = w; kept += 1; } }
+                [self.ways removeObjectsInRange:MakeRange((UInteger)kept, self.ways.count - (UInteger)kept)];
+                if (x.op == RAtomic && good) { i = to; }
+                pc += x.a + 1; break;
+            }
+            case RBack: {
+                int a = self.slots[2 * x.a + 2], b = self.slots[2 * x.a + 3];
+                if (a < 0 || b < a || i + b - a > end) { good = NO; break; }
+                for (int j = 0; j < b - a && good; j++) { int p = (int)bytes[a + j], q = (int)bytes[i + j]; good = p == q || (x.b != 0 && [Regex lower:p] == [Regex lower:q] && p < 128); }
+                i += b - a; pc += 1; break;
+            }
+            case RHere: if (i == limit) { return i; } good = NO; break;
+            case RDone: if (floor == 0 && self.notEmpty && i == self.start) { good = NO; break; } return i;
+        }
+        if (good) { continue; }
+        BOOL other = NO;
+        while ((int)self.ways.count > floor && !other) {
+            Way w = self.ways.lastObject; [self.ways removeLastObject];
+            if (w.kind == 1) { self.slots[w.a] = w.b; } else { pc = w.a; i = w.b; other = YES; }
+        }
+        if (!other) { return -1; }
+    }
+    return -1;
+}
+// The first match that begins at `from` or later; its slots are then filled.
+- (BOOL)find:(const Byte *)bytes length:(UInteger)n from:(int)from
+{
+    Inst first = self.code[0]; int plain = first.op == RChar && first.b == 0 && first.a < 0x80 ? first.a : -1;
+    for (int i = from; i <= self.end; i++) {
+        if (i < self.end && ((int)bytes[i] & 0xC0) == 0x80) { continue; }
+        if (plain >= 0) { while (i < self.end && (int)bytes[i] != plain) { i += 1; } if (i >= self.end) { return NO; } }
+        [self.slots removeAllObjects]; [self.ways removeAllObjects];
+        for (int k = 0; k < 2 * self.groups + 2 + self.marks; k++) { [self.slots addObject:-1]; }
+        self.start = i;
+        int to = [self run:0 in:bytes length:n at:i until:-1];
+        if (to >= 0) { self.slots[0] = i; self.slots[1] = to; return YES; }
+    }
+    return NO;
+}
+@end

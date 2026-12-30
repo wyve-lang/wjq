@@ -1,0 +1,206 @@
+#import "types.wyv"
+#import "regex.wyv"
+
+// What works a filter out. Each part has its own file: values, text, parser, run, more.
+@interface Machine : Struct
+@property MutableArray<Byte> *bytes;
+@property MutableArray<Value> *cells;
+@property MutableArray<int> *slots;          // the indexes of large objects
+@property MutableArray<Value> *found;        // what `[f]` has collected so far
+@property MutableArray<Node> *nodes;
+@property MutableArray<int> *kids;
+@property MutableArray<Then> *thens;
+@property int thensUsed;
+@property MutableArray<Env> *envs;
+@property int envsUsed;
+@property MutableArray<Upd> *upds;
+@property MutableArray<Scope> *scopes;
+@property MutableArray<Function> *functions;
+@property MutableArray<Byte> *out;
+@property int scopeBase;
+@property int depth;                         // how many entries of `envs` there are where the parser is
+@property int at;                            // where the parser is in `bytes`, and where its text ends
+@property int end;
+@property int state;                         // 0: all is well, 1: an error, in `wrong`, 2: on the way out to `target`, 4: a filter after `|=` gave nothing, 5: the end, with `code`
+@property int target;
+@property Value wrong;
+@property BOOL compact;
+@property BOOL raw;
+@property BOOL joined;
+@property int inputAt;                       // the input that is left, in `bytes`
+@property int inputEnd;
+@property BOOL broken;                       // the filter cannot be read
+@property int argument;                      // the node of the whole filter
+@property Value third;                       // the third argument of a function that has three
+@property int code;
+@property int deep;                          // how deep a comparison and the like are
+@property BOOL asksEqual;
+@property BOOL strict;                       // JSON is read, not a filter
+@property BOOL sorted;
+@property BOOL ascii;
+@property BOOL tabs;
+@property int unit;                          // how many spaces go before what is one level deeper
+@property int last;                          // what kind the last result had, or -1
+@property Regex regex;                       // the last pattern, and what it became
+@property Value pattern;
+@property Value patternFlags;
+@property Value surroundings;                // $ENV
+@end
+
+@interface Machine (Values)
+- (Value)fail:(String *)message;
+- (Value)text:(String *)s;
++ (int)place:(Value)v;
+- (Value)number:(double)x;
+- (Value)truth:(BOOL)b;
+- (void)cutFound:(int)n;
+- (void)cutOut:(int)n;
+- (void)cutScopes:(int)n;
+- (int)room:(int)n;
+- (Value)array:(int)from;
+- (Value)append:(Value)a item:(Value)v;
+- (Value)slot:(Value)a at:(int)i;
+- (UInteger)hash:(Value)key;
+- (BOOL)same:(Value)a as:(Value)b;
+- (int)find:(Value)key in:(Value)o;
+- (Value)object:(int)room;
+- (Value)put:(Value)v key:(Value)key in:(Value)o;
+- (int)compare:(Value)a to:(Value)b;
+- (int)compareFlat:(Value)a to:(Value)b;
+- (int)digitsOf:(int)at into:(MutableArray<Byte> *)digits;
+- (int)compareWritten:(Value)a to:(Value)b;
+- (Value)minus:(Value)v;
+- (Value)get:(Value)key of:(Value)v;
+- (Value)set:(Value)key of:(Value)v to:(Value)x;
+- (Value)slice:(Value)v from:(Value)a to:(Value)b;
+- (Value)plus:(Value)a and:(Value)b;
+- (Value)merge:(Value)a with:(Value)b;
+- (Value)binary:(int)op of:(Value)a and:(Value)b;
+- (Value)keys:(Value)v sorted:(BOOL)sorted;
+- (int)compareInside:(Value)a to:(Value)b;
+@end
+
+@interface Machine (Text)
++ (String *)nameOf:(int)kind;
+- (String *)shown:(Value)v;
+- (String *)shown:(Value)v bare:(BOOL)bare;
+- (void)literal:(int)at;
+- (void)complain:(String *)message;
+- (void)say:(String *)s;
+- (void)quote:(Value)s;
+- (void)spell:(double)x;
+- (void)write:(Value)v indent:(int)indent;
+- (Value)json:(Value)v;
+- (void)skip;
+- (Value)read:(int)deep;
+- (String *)whatIsWrongFrom:(int)from to:(int)to;
+- (String *)wrongWordFrom:(int)from to:(int)to;
+- (Value)readString;
+- (Value)readNumber;
+- (void)letter:(int)c;
+- (Value)split:(Value)a by:(Value)b;
+- (MutableArray<int> *)order:(Value)keys;
+- (Value)sort:(Value)a by:(Value)keys;
+- (void)flush;
+- (Value)inOrder:(Value)v;
+- (void)indent:(int)n;
+- (int)hexAt:(int)i;
+- (BOOL)word:(String *)w;
+@end
+
+@interface Machine (Parser)
+- (int)node:(Op)op a:(int)a b:(int)b c:(int)c d:(int)d;
+- (int)constant:(Value)v;
+- (BOOL)take:(String *)s;
+- (BOOL)takeWord:(String *)s;
+- (void)space;
+- (BOOL)atName;
+- (Value)name;
+- (int)stop:(String *)what;
+- (int)pipe;
+- (int)bound;
+- (int)postfixOnly;
+- (int)operators:(int)least;
+- (int)term;
+- (int)quoted:(int)format;
+- (int)native:(Native)f args:(int)from count:(int)n;
+- (int)call:(Value)name;
+- (void)define;
+- (int)bind:(int)source body:(int)kind extra:(int)extra;
+- (int)pattern:(int)path into:(MutableArray<int> *)steps top:(int)top;
+- (void)push:(Value)name kind:(int)kind;
+- (void)singles;
+- (BOOL)isWrongKey:(int)n;
+- (int)formatOf:(Value)name;
+- (String *)plain:(Value)s;
+- (BOOL)is:(Value)name word:(String *)s;
++ (BOOL)isLetter:(Byte)c;
++ (BOOL)isDigit:(Byte)c;
+- (int)seek:(Value)name kind:(int)kind arity:(int)arity;
+- (BOOL)at:(Byte)c but:(Byte)d;
+- (int)bracket:(int)a;
+- (int)oneArgument:(int)a;
+- (int)condition;
+- (int)pairs;
+- (int)operatorsInPair;
+@end
+
+@interface Machine (Running)
+- (Value)all:(int)n of:(Value)v env:(int)env;
+- (int)strayed:(Value)v with:(Value)key;
+- (Value)everyPath:(int)n of:(Value)v env:(int)env with:(int)u top:(BOOL)top;
+- (Value)drop:(Value)paths from:(int)lo to:(int)hi level:(int)level of:(Value)v;
+- (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k;
+- (int)give:(Value)v at:(Value)p then:(int)k;
+- (Value)one:(int)n of:(Value)v env:(int)env;
+- (int)then:(Then)t;
+- (int)push:(Env)e;
+- (int)up:(int)env by:(int)n;
+- (int)object:(int)n from:(int)i with:(Value)o of:(Value)v env:(int)env then:(int)k;
+- (int)arguments:(int)n from:(int)i chain:(int)chain of:(Value)v at:(Value)p env:(int)env then:(int)k;
+- (int)range:(double)from to:(double)to by:(double)by then:(int)k;
+- (Value)native:(int)f of:(Value)v with:(Value)a and:(Value)b;
+- (Value)update:(int)n of:(Value)v env:(int)env with:(int)u;
+- (Value)follow:(Value)v with:(int)u;
+- (Value)getPath:(Value)p of:(Value)v;
+- (Value)setPath:(Value)p from:(int)i of:(Value)v to:(Value)x;
+- (Value)without:(Value)keys of:(Value)v;
++ (BOOL)isTrue:(Value)v;
+- (void)cutUpds:(int)n;
+- (Value)step:(Value)p key:(Value)key;
+- (Value)each:(Value)v with:(int)u;
+- (Value)at:(Value)key of:(Value)v with:(int)u;
+- (Value)flat:(Value)v deep:(double)deep into:(int)from;
+- (BOOL)isDeep:(Value)v;
+- (BOOL)does:(Value)a contain:(Value)b;
+- (BOOL)holds:(Value)a all:(Value)b;
+- (int)seek:(Value)b in:(Value)a from:(int)start;
+- (Value)format:(int)f of:(Value)v;
+- (void)print:(Value)v;
+- (BOOL)load:(String *)filter;
+@end
+
+@interface Machine (More)
+- (Value)math:(int)f of:(double)x;
+- (Value)math:(int)f of:(double)x and:(double)y;
+- (Value)more:(int)f of:(Value)v with:(Value)a and:(Value)b;
+- (Value)matches:(Value)v with:(Value)pattern flags:(Value)flags only:(BOOL)only;
+- (Value)timeFrom:(double)seconds;
+- (double)seconds:(Value)v;
+- (Value)date:(Value)v format:(Value)format;
+- (Value)parse:(Value)v format:(Value)format;
+- (Value)environment;
+- (Value)decode:(int)f of:(Value)v;
+- (Value)pieceFrom:(int)from to:(int)to first:(int)first text:(Value)v;
+- (int)digitsAt:(int)i end:(int)end most:(int)most;
+- (int)lettersFrom:(int)from to:(int)to;
++ (BOOL)isSpace:(int)c;
++ (Int64)daysTo:(Int64)y month:(int)m day:(int)d;
+- (Value)fields:(Int64)y month:(int)m day:(int)d hour:(int)h minute:(int)i second:(double)s;
+- (BOOL)isTime:(Value)v;
+- (int)part:(int)i of:(Value)v;
+- (void)digits:(Int64)n wide:(int)wide with:(Byte)fill;
+- (int)week:(Value)v year:(BOOL)year;
+- (void)write:(Value)v date:(Value)format;
+- (Value)lettersOf:(MutableArray<Byte> *)raw;
+@end
