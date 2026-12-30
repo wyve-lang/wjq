@@ -1,5 +1,6 @@
 #import "types.wyv"
 #import "regex.wyv"
+#import "look.wyv"
 #import "machine.wyv"
 
 static String *const formatNames[] = {@"text", @"json", @"csv", @"tsv", @"html", @"uri", @"urid", @"sh", @"base64", @"base64d", @"base32", @"base32d"};

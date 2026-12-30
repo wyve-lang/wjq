@@ -1,5 +1,6 @@
 #import "types.wyv"
 #import "regex.wyv"
+#import "look.wyv"
 #import "machine.wyv"
 
 // Text: reading and writing JSON, sorting, and what is done with strings

@@ -1,6 +1,7 @@
 // wjq: the jq language in Wyve.
 #import "src/types.wyv"
 #import "src/regex.wyv"
+#import "src/look.wyv"
 #import "src/machine.wyv"
 #import "src/values.wyv"
 #import "src/text.wyv"

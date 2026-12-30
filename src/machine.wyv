@@ -1,5 +1,6 @@
 #import "types.wyv"
 #import "regex.wyv"
+#import "look.wyv"
 
 // What works a filter out. Each part has its own file: values, text, parser, run, more, modules, lazy.
 @interface Machine : Struct
@@ -280,15 +281,4 @@
 - (int)line;
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
-+ (UInteger)blank:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
-+ (UInteger)plain:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
-+ (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
-+ (UInteger)string:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
-+ (UInteger)number:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
-+ (UInteger)value:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;;
-+ (UInteger)member:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask;;
-+ (UInteger)bitOf:(UInteger)size first:(Byte)c;;
-+ (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;;
-+ (UInteger)exactString:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
-+ (UInteger)exactNumber:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
 @end

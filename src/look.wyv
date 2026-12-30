@@ -1,0 +1,192 @@
+// Goes over JSON without making anything of it. All of these take the place to begin at and give the place after what they
+// passed, or more than `n` where it is not plainly JSON: then `read:` goes over it again and says what is wrong.
+@interface Look
+@bounds(b: n)
++ (UInteger)blank:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)plain:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)string:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)number:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)value:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
+@bounds(b: n)
++ (UInteger)member:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask;
++ (UInteger)bitOf:(UInteger)size first:(Byte)c;
+// The place after the value at `i` if it is written just as `write:indent:` would write it on one line, or more than `n`
+@bounds(b: n)
++ (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
+@bounds(b: n)
++ (UInteger)exactString:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)exactNumber:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@end
+
+// 1 for the letters that mean nothing in a string
+static const Byte plainLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
+
+// The same, for those that are also written as they are
+static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+
+@implementation Look
++ (UInteger)blank:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    while (i < n && b[i] <= 32 && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t' || b[i] == '\r')) { i += 1; }
+    return i;
+}
+// Where the next letter is that means something in a string, or cannot be in one.
++ (UInteger)plain:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    while (i < n && plainLetters[b[i]] != 0) { i += 1; }
+    return i;
+}
++ (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    while (i < n && b[i] >= '0' && b[i] <= '9') { i += 1; }
+    return i;
+}
+// From behind the quote that begins it.
++ (UInteger)string:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    i = [Look plain:b from:i count:n];
+    while (i < n && b[i] == '\\') {
+        Byte e = i + 1 < n ? b[i + 1] : 0; i += 2;
+        if (e == 'u') {
+            if (i + 4 > n || (((int)b[i] | 32) == 'd' && b[i + 1] >= '8')) { return n + 1; }
+            for (UInteger j = 0; j < 4; j++) { int c = (int)b[i + j] | 32; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { return n + 1; } }
+            i += 4;
+        }
+        else if (e != '"' && e != '\\' && e != '/' && e != 'n' && e != 't' && e != 'r' && e != 'b' && e != 'f') { return n + 1; }
+        i = [Look plain:b from:i count:n];
+    }
+    return i < n && b[i] == '"' ? i + 1 : n + 1;
+}
++ (UInteger)number:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    if (i < n && b[i] == '-') { i += 1; }
+    UInteger first = i; i = [Look digits:b from:i count:n];
+    if (i == first) { return n + 1; }
+    if (i < n && b[i] == '.') { first = i + 1; i = [Look digits:b from:first count:n]; if (i == first) { return n + 1; } }
+    if (i < n && (b[i] == 'e' || b[i] == 'E')) {
+        i += 1; if (i < n && (b[i] == '-' || b[i] == '+')) { i += 1; }
+        first = i; i = [Look digits:b from:i count:n]; if (i == first) { return n + 1; }
+    }
+    return i;
+}
++ (UInteger)value:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep
+{
+    i = [Look blank:b from:i count:n];
+    if (i >= n || deep > 1000) { return n + 1; }
+    Byte c = b[i];
+    if (c == '"') { return [Look string:b from:i + 1 count:n]; }
+    if (c == '-' || (c >= '0' && c <= '9')) { return [Look number:b from:i count:n]; }
+    if (c == 't') { return i + 4 <= n && b[i + 1] == 'r' && b[i + 2] == 'u' && b[i + 3] == 'e' ? i + 4 : n + 1; }
+    if (c == 'f') { return i + 5 <= n && b[i + 1] == 'a' && b[i + 2] == 'l' && b[i + 3] == 's' && b[i + 4] == 'e' ? i + 5 : n + 1; }
+    if (c == 'n') { return i + 4 <= n && b[i + 1] == 'u' && b[i + 2] == 'l' && b[i + 3] == 'l' ? i + 4 : n + 1; }
+    if (c != '[' && c != '{') { return n + 1; }
+    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']';
+    i = [Look blank:b from:i + 1 count:n];
+    if (i < n && b[i] == close) { return i + 1; }
+    for (;;) {
+        if (pairs) {
+            i = [Look blank:b from:i count:n];
+            if (i >= n || b[i] != '"') { return n + 1; }
+            i = [Look string:b from:i + 1 count:n]; if (i > n) { return i; }
+            i = [Look blank:b from:i count:n];
+            if (i >= n || b[i] != ':') { return n + 1; }
+            i += 1;
+        }
+        i = [Look value:b from:i count:n deep:deep + 1]; if (i > n) { return i; }
+        i = [Look blank:b from:i count:n];
+        if (i >= n) { return n + 1; }
+        if (b[i] == close) { return i + 1; }
+        if (b[i] != ',') { return n + 1; }
+        i += 1;
+    }
+    return n + 1;
+}
++ (UInteger)exactString:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    for (;;) {
+        while (i < n && exactLetters[b[i]] != 0) { i += 1; }
+        if (i + 1 >= n) { return n + 1; }
+        if (b[i] == '"') { return i + 1; }
+        if (b[i] != '\\') { return n + 1; }
+        Byte e = b[i + 1]; i += 2;
+        if (e != '"' && e != '\\' && e != 'n' && e != 't' && e != 'r' && e != 'b' && e != 'f') { return n + 1; }
+    }
+    return n + 1;
+}
+// No more digits than a `double` has, no zeros that would be left out, and nothing that would get an exponent.
++ (UInteger)exactNumber:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    if (i < n && b[i] == '-') { i += 1; }
+    UInteger first = i; i = [Look digits:b from:i count:n]; UInteger whole = i - first, places = 0;
+    if (whole == 0 || (whole > 1 && b[first] == '0')) { return n + 1; }
+    if (i < n && b[i] == '.') {
+        UInteger from = i + 1; i = [Look digits:b from:from count:n]; places = i - from;
+        if (places == 0 || b[i - 1] == '0' || (places > 4 && whole < 2)) { return n + 1; }
+    }
+    return whole + places > 15 || (i < n && (b[i] == 'e' || b[i] == 'E')) ? n + 1 : i;
+}
++ (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep
+{
+    if (i >= n || deep > 1000) { return n + 1; }
+    Byte c = b[i];
+    if (c == '"') { return [Look exactString:b from:i + 1 count:n]; }
+    if (c == '-' || (c >= '0' && c <= '9')) { return [Look exactNumber:b from:i count:n]; }
+    if (c == 't' || c == 'f' || c == 'n') { return [Look value:b from:i count:n deep:deep]; }
+    if (c != '[' && c != '{') { return n + 1; }
+    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']'; UInteger starts[24] = {0}, ends[24] = {0}; UInteger many = 0; UInt64 seen = 0;
+    i += 1;
+    if (i < n && b[i] == close) { return i + 1; }
+    for (;;) {
+        if (pairs) {
+            if (i >= n || b[i] != '"' || many == 24) { return n + 1; }
+            UInteger from = i + 1; i = [Look exactString:b from:from count:n]; if (i >= n) { return n + 1; }
+            // a key that comes twice is written once
+            UInteger size = i - 1 - from; UInt64 bit = (UInt64)1 << ((size * 8 + (UInteger)b[from] + (UInteger)b[i - 2] * 3) & 63);
+            if ((seen & bit) != 0) {
+                for (UInteger k = 0; k < many; k++) {
+                    if (ends[k] - starts[k] != size) { continue; }
+                    UInteger j = 0; while (j < size && b[starts[k] + j] == b[from + j]) { j += 1; }
+                    if (j == size) { return n + 1; }
+                }
+            }
+            seen |= bit; starts[many] = from; ends[many] = i - 1; many += 1;
+            if (b[i] != ':') { return n + 1; }
+            i += 1;
+        }
+        i = [Look exact:b from:i count:n deep:deep + 1]; if (i >= n) { return n + 1; }
+        if (b[i] == close) { return i + 1; }
+        if (b[i] != ',') { return n + 1; }
+        i += 1;
+    }
+    return n + 1;
+}
++ (UInteger)bitOf:(UInteger)size first:(Byte)c { return (size * 8 + (UInteger)c) & 63; }
+// The quote before the next key that may be one of those in `mask`, or the `}` at the end. A key with an escape in it is
+// another one only after it is read, so that is left to `read:`.
++ (UInteger)member:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask
+{
+    for (;;) {
+        i = [Look blank:b from:i count:n];
+        if (i >= n || b[i] != '"') { return n + 1; }
+        UInteger quote = i; i = [Look plain:b from:i + 1 count:n];
+        if (i >= n || b[i] != '"') { return n + 1; }
+        if ((mask >> [Look bitOf:i - quote - 1 first:b[quote + 1]] & 1) != 0) { return quote; }
+        i = [Look blank:b from:i + 1 count:n];
+        if (i >= n || b[i] != ':') { return n + 1; }
+        i = [Look value:b from:i + 1 count:n deep:1]; if (i > n) { return i; }
+        i = [Look blank:b from:i count:n];
+        if (i >= n) { return n + 1; }
+        if (b[i] == '}') { return i; }
+        if (b[i] != ',') { return n + 1; }
+        i += 1;
+    }
+    return n + 1;
+}
+@end

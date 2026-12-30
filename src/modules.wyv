@@ -1,5 +1,6 @@
 #import "types.wyv"
 #import "regex.wyv"
+#import "look.wyv"
 #import "machine.wyv"
 
 // Modules: `import "a" as foo;`, `include "a";` and `import "data" as $d;`. A module is read as if it stood alone, and then its functions are
