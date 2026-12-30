@@ -79,13 +79,11 @@
         if (uses == 2 && self.wanted.count == 0) { [self.wanted addObject:(Value){VString, 0, 0}]; }
         [self maskWanted];
         // one object with all of these keys, which each input fills anew: that a key is not there and that it is null is the same to them
-        Value o = {VObject, 0, 0};
-        for (Value w in self.wanted) { o = [self put:(Value){VNull, 0, 0} key:w in:o]; }
-        self.filled = o.len > 0 ? (int)o.x : -1; return 1;
+        [self fillable]; return 1;
     }
     [self.wanted removeAllObjects]; self.passedOn = 1;
     Node d = self.nodes[self.argument];
-    if (d.op == OPipe && self.nodes[d.a].op == OIterate && self.nodes[self.nodes[d.a].a].op == OIdentity && [self usesOf:d.b deep:0] == 1) { [self maskWanted]; return 2; }
+    if (d.op == OPipe && self.nodes[d.a].op == OIterate && self.nodes[self.nodes[d.a].a].op == OIdentity && [self usesOf:d.b deep:0] == 1) { [self maskWanted]; [self fillable]; return 2; }
     [self.wanted removeAllObjects]; return 0;
 }
 // The next value, with those pairs only that are wanted if it is an object.
@@ -93,7 +91,7 @@
 - (void)printInput
 {
     int start = self.filledFrom; UInteger n = (UInteger)self.filledTo;
-    if ([Look exact:self.bytes from:(UInteger)start count:n deep:0] == n) { for (int i = start; i < self.filledTo; i++) { [self.out addObject:self.bytes[i]]; } return; }
+    if ([Look exact:self.bytes from:(UInteger)start count:n deep:0] == n) { [self put:start count:self.filledTo - start]; return; }
     int at = self.inputAt; self.inputAt = start; Value v = [self read:0]; self.inputAt = at;
     [self write:v indent:-1];
 }
@@ -105,14 +103,21 @@
     Value o = {VObject, 0, 0}; int filled = self.filled;
     if (filled > 0) { o = (Value){VObject, (int)self.wanted.count, filled}; for (int j = 0; j < o.len; j++) { self.cells[filled + 2 * j + 1] = (Value){VNull, 0, 0}; } }
     for (;;) {
-        i = [Look member:self.bytes from:i count:n mask:self.wantedMask];
+        UInt64 at = [Look member:self.bytes from:i count:n mask:self.wantedMask]; int size = (int)(at >> 40) - 1; i = (UInteger)(at & 0xFFFFFFFFFF);
         if (i > n) { break; }
-        if (self.bytes[i] == '}') { self.inputAt = (int)i + 1; self.filledTo = (int)i + 1; return o; }
-        int key = (int)i + 1, found = -1; i = [Look plain:self.bytes from:i + 1 count:n]; int size = (int)i - key;
-        for (int j = 0; j < (int)self.wanted.count && found < 0; j++) { if ([self same:self.wanted[j] as:(Value){VString, size, key}]) { found = j; } }
-        i = [Look blank:self.bytes from:i + 1 count:n];
-        if (i >= n || self.bytes[i] != ':') { break; }
+        if (size < 0) { self.inputAt = (int)i + 1; self.filledTo = (int)i + 1; return o; }
+        int key = (int)i + 1, found = -1;
+        for (int j = 0; j < (int)self.wanted.count && found < 0; j++) { Value w = self.wanted[j]; if (w.len == size && [Look same:self.bytes at:(UInteger)[Machine place:w] and:(UInteger)key many:(UInteger)size count:self.bytes.count]) { found = j; } }
+        i += (UInteger)size + 2;        // where its `:` is
         if (found >= 0) {
+            if (filled > 0) {
+                Int64 few = [Look whole:self.bytes from:i + 1 count:n];
+                if (few >= 0) {
+                    self.cells[filled + 2 * found + 1] = (Value){VNumber, 0, (double)(few >> 8)}; i += 1 + (UInteger)(few & 255);
+                    if (self.bytes[i] == '}') { self.inputAt = (int)i + 1; self.filledTo = (int)i + 1; return o; }
+                    i += 1; continue;
+                }
+            }
             self.inputAt = (int)i + 1; Value v = [self read:1]; if (self.state != 0) { break; }
             if (filled > 0) { self.cells[filled + 2 * found + 1] = v; } else { o = [self put:v key:self.wanted[found] in:o]; }
             i = (UInteger)self.inputAt;
@@ -142,7 +147,10 @@
         if (n == 0) { if (self.file > 0) { [POSIX close:self.file]; } self.file = -1; continue; }
         int lines = 0;
         if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } }
-        else { for (int i = 0; i < (int)n; i++) { [self.bytes addObject:buffer[i]]; lines += buffer[i] == '\n' ? 1 : 0; } }
+        else {
+            UInteger was = self.bytes.count + (UInteger)n; [self.bytes addObjectsFromArray:buffer]; [self.bytes removeObjectsInRange:MakeRange(was, (UInteger)(65536 - n))];
+            for (int i = 0; i < (int)n; i++) { lines += buffer[i] == '\n' ? 1 : 0; }
+        }
         self.allLines += lines;
         got += (int)n;
     }
@@ -193,32 +201,52 @@
     if (self.filesPassed > 0) { self.lines = lines - self.linesBefore[self.filesPassed - 1]; }
     for (UInteger i = 0; i < self.fileAt.count; i++) { self.fileAt[i] -= from - to; }
 }
-- (Value)readAs:(int)how
+- (void)fillable
 {
-    if (how == 0) { return [self read:0]; }
-    if (how == 1) { return [self readWanted]; }
-    [self skip];
-    int start = self.inputAt, end = self.inputEnd, from = (int)self.found.count;
-    if (start < end && self.bytes[start] == '[') {
-        self.inputAt = start + 1;
-        for (;;) {
-            Value v = [self readWanted]; if (self.state != 0) { break; }
-            [self.found addObject:v]; [self skip];
-            if (self.inputAt >= end) { break; }
-            Byte d = self.bytes[self.inputAt]; self.inputAt += 1;
-            if (d == ']') { return [self array:from]; }
-            if (d != ',') { break; }
-        }
-        [self cutFound:from]; self.state = 0; self.inputAt = start;
-    }
-    return [self read:0];
+    Value o = {VObject, 0, 0};
+    for (Value w in self.wanted) { o = [self put:(Value){VNull, 0, 0} key:w in:o]; }
+    self.filled = o.len > 0 ? (int)o.x : -1;
 }
+// `.[] | f` where `f` only asks for some keys: each element is read, worked out and gone before the next. What comes out is kept back until the
+// array is over, as nothing may come from one that is no JSON. What `state` is afterwards, or -1 if this is no array or not all of one.
+- (int)stream:(int)env then:(int)print
+{
+    [self skip];
+    int start = self.inputAt, end = self.inputEnd, mark = (int)self.out.count, last = self.last, after = 0; Node d = self.nodes[self.argument]; int f = d.b; BOOL few = self.nodes[f].most != 0, good = NO;
+    if (start >= end || self.bytes[start] != '[') { return -1; }
+    self.inputAt = start + 1; [self skip]; self.holding = YES;
+    if (self.inputAt < end && self.bytes[self.inputAt] == ']') { self.inputAt += 1; self.holding = NO; return 0; }
+    for (;;) {
+        if (after == 0) {
+            Value v = [self readWanted]; if (self.state != 0) { break; }
+            int at = self.inputAt;
+            if (few) { Value x = [self kept:f of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self print:x]; } }
+            else { [self eval:f of:v at:(Value){VNone, 0, 0} env:env then:print]; }
+            self.inputAt = at; after = self.state; self.state = 0;
+            if (after == 0) { [self forget]; }
+        } else {
+            // it went wrong, but the rest still has to be JSON
+            UInteger i = [Look value:self.bytes from:(UInteger)self.inputAt count:(UInteger)end deep:1]; if (i > (UInteger)end) { break; }
+            self.inputAt = (int)i;
+        }
+        [self skip]; if (self.inputAt >= end) { break; }
+        Byte c = self.bytes[self.inputAt]; self.inputAt += 1;
+        if (c == ']') { good = YES; break; }
+        if (c != ',') { break; }
+        [self skip];
+    }
+    self.holding = NO;
+    if (good) { return after; }
+    [self cutOut:mark]; self.last = last; self.state = 0; self.inputAt = start; [self forget];
+    return -1;
+}
+- (Value)readAs:(int)how { return how == 1 ? [self readWanted] : [self read:0]; }
 // The filter for each input. The program ends with what this gives.
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput
 {
     int code = 0; Value none = {VNone, 0, 0}; BOOL once = null || slurp;
     for (;;) {
-        Value v = {VNull, 0, 0};
+        Value v = {VNull, 0, 0}; int after = -1;
         if (!null) {
             if (rawInput && slurp) { v = (Value){VString, self.inputEnd - self.inputAt, self.inputAt}; self.inputAt = self.inputEnd; }
             else if (slurp) { v = (Value){VArray, 0, 0}; for (;;) { [self skip]; if (self.inputAt >= self.inputEnd || self.state != 0) { break; } Value x = [self read:0]; v = [self append:v item:x]; } }
@@ -227,6 +255,7 @@
                 BOOL over = NO;
                 for (;;) {
                     [self skip]; int before = self.inputAt;
+                    if (how == 2 && before < self.inputEnd) { after = [self stream:env then:print]; if (after >= 0) { break; } }
                     if (before < self.inputEnd) { if (self.whole || how == 1) { v = [self readAs:how]; } else { @autoreleasepool { v = [self readAs:how]; } } if (self.ended || (self.state == 0 && self.inputAt < self.inputEnd)) { break; } }
                     else if (self.ended) { over = YES; break; }
                     // it may go on in the next piece. One that is longer than a piece is read in one go.
@@ -237,7 +266,8 @@
             }
             if (self.state != 0) { self.state = 0; String *why = [self whatIsWrongFrom:self.inputStart to:self.inputEnd]; [self complain:[String stringWithFormat:@"wjq: parse error: %@\n", why.length > 0 ? why : [self plain:self.wrong]]]; self.stopped = YES; return 5; }
         }
-        if (self.nodes[self.argument].most != 0) { Value x = [self kept:self.argument of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self print:x]; } }
+        if (after >= 0) { self.state = after; }
+        else if (self.nodes[self.argument].most != 0) { Value x = [self kept:self.argument of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self print:x]; } }
         else { [self eval:self.argument of:v at:none env:env then:print]; }
         if (self.state == 5) { self.stopped = YES; return self.code; }
         if (self.state == 1) {

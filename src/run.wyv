@@ -45,6 +45,7 @@
     Node d = self.nodes[n];
     if (d.op == OIdentity) { return v; }
     if (d.op == OConst) { return d.v; }
+    if (d.op == OField && d.d > 0 && v.kind == VObject && (int)v.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
     if (d.op == OVariable) { return self.envs[d.a == 0 ? env : d.a == 1 ? self.envs[env].up : [self up:env by:d.a]].v; }
     return [self one:n of:v env:env];
 }
@@ -169,6 +170,15 @@
     for (int j = start; j < end; j++) { Value x = self.cells[from + self.places[first + j]]; [self.cells addObject:x]; }
     return (Value){VArray, n, at};
 }
+// Two numbers: 1 if it is so, 0 if not, and -1 where they have to be looked at more closely, or `op` compares nothing
++ (int)compare:(int)op of:(Value)a and:(Value)b
+{
+    if (a.x < b.x) { return op == '<' || op == 'l' || op == 'n' ? 1 : op == '>' || op == 'g' || op == 'e' ? 0 : -1; }
+    if (a.x > b.x) { return op == '>' || op == 'g' || op == 'n' ? 1 : op == '<' || op == 'l' || op == 'e' ? 0 : -1; }
+    // the same, as far as a double tells, or one is no number
+    if (a.x != b.x || (a.len != 0 && b.len != 0)) { return -1; }
+    return op == 'l' || op == 'g' || op == 'e' ? 1 : op == '<' || op == '>' || op == 'n' ? 0 : -1;
+}
 - (Value)one:(int)n of:(Value)v env:(int)env
 {
     Value none = {VNone, 0, 0};
@@ -183,8 +193,9 @@
                 // most often one side is `.` and the other a number that stands there
                 Node l = self.nodes[d.a], r = self.nodes[d.b]; Value a = v, b = r.v;
                 // jq works the right side out first
-                if (r.op == OIdentity) { b = v; } else if (r.op != OConst) { b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
-                if (l.op == OConst) { a = l.v; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
+                BOOL full = v.kind == VObject && (int)v.x == self.filled;
+                if (r.op == OIdentity) { b = v; } else if (full && r.op == OField && r.d > 0) { b = self.cells[self.filled + 2 * r.d - 1]; } else if (r.op != OConst) { b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
+                if (l.op == OConst) { a = l.v; } else if (full && l.op == OField && l.d > 0) { a = self.cells[self.filled + 2 * l.d - 1]; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
                 if (a.kind == VNumber && b.kind == VNumber) {
                     if (d.c == '+') { return (Value){VNumber, 0, a.x + b.x}; }
                     if (d.c == '-') { return (Value){VNumber, 0, a.x - b.x}; }
@@ -192,15 +203,14 @@
                     if (d.c == '/' && b.x != 0) { return (Value){VNumber, 0, a.x / b.x}; }
                     // what fits in 32 bits needs no care about how doubles become whole numbers
                     if (d.c == '%' && fabs(a.x) < 2147483647.0 && fabs(b.x) < 2147483647.0 && (int)b.x != 0) { return (Value){VNumber, 0, (double)((int)a.x % (int)b.x)}; }
-                    if (d.c == '<' && a.x == a.x && a.x != b.x) { return (Value){a.x < b.x ? VTrue : VFalse, 0, 0}; }
-                    if (d.c == '>' && a.x == a.x && b.x == b.x && a.x != b.x) { return (Value){a.x > b.x ? VTrue : VFalse, 0, 0}; }
-                    if (d.c == 'e' && (a.len == 0 || b.len == 0)) { return (Value){a.x == b.x ? VTrue : VFalse, 0, 0}; }
+                    int is = [Machine compare:d.c of:a and:b]; if (is >= 0) { return (Value){is != 0 ? VTrue : VFalse, 0, 0}; }
                 }
                 return [self binary:d.c of:a and:b];
             }
             case OField: {
+                // `usesOf:` gives `d` to those only that ask `.` itself
+                if (d.d > 0 && v.kind == VObject && (int)v.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
                 Value a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; }
-                if (d.d > 0 && a.kind == VObject && (int)a.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
                 Value key = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; }
                 return [self get:key of:a];
             }
@@ -225,7 +235,18 @@
                 if (self.state != 0) { return none; } if ([Machine isTrue:a]) { return a; }
                 n = d.b; continue;
             }
-            case OIf: { Value c = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } n = [Machine isTrue:c] ? d.b : d.c; continue; }
+            case OIf: {
+                // most often a key is compared with a number that stands there
+                Node q = self.nodes[d.a];
+                if (q.op == OBinary && v.kind == VObject && (int)v.x == self.filled) {
+                    Node l = self.nodes[q.a], r = self.nodes[q.b];
+                    if (l.op == OField && l.d > 0 && r.op == OConst) {
+                        Value a = self.cells[self.filled + 2 * l.d - 1];
+                        if (a.kind == VNumber && r.v.kind == VNumber) { int is = [Machine compare:q.c of:a and:r.v]; if (is >= 0) { n = is != 0 ? d.b : d.c; continue; } }
+                    }
+                }
+                Value c = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } n = [Machine isTrue:c] ? d.b : d.c; continue;
+            }
             case OVariable: return self.envs[[self up:env by:d.a]].v;
             case OClosure: { Env e = self.envs[[self up:env by:d.a]]; if (e.node < 0) { return e.v; } n = e.node; env = e.env; continue; }
             case OTry: {
@@ -247,6 +268,15 @@
             }
             case OObject: {
                 if (d.c == 0) { return (Value){VObject, 0, 0}; }
+                if (d.d != 0) {
+                    // the keys are known, and each is there once
+                    int to = [self room:2 * d.c];
+                    for (int i = 0; i < d.c; i++) {
+                        Value x = [self arg:self.kids[d.b + 2 * i + 1] of:v env:env]; if (self.state != 0) { return none; }
+                        self.cells[to + 2 * i] = self.nodes[self.kids[d.b + 2 * i]].v; self.cells[to + 2 * i + 1] = x;
+                    }
+                    self.cells[to - 1].len = 2 * d.c; return (Value){VObject, d.c, to};
+                }
                 Value o = [self object:MAX(d.c, 1)];
                 for (int i = 0; i < d.c; i++) {
                     Value key = [self arg:self.kids[d.b + 2 * i] of:v env:env]; if (self.state != 0) { return none; }
@@ -1179,14 +1209,35 @@
         default: return [self more:f of:v with:a and:b];
     }
 }
+// What is short goes out with the end of its line in one go. NO if it has to be looked at more closely.
+- (BOOL)printShort:(Value)v
+{
+    Byte piece[64]; UInteger k = 0;
+    switch (v.kind) {
+        case VNumber:
+            if (v.len != 0 || !(v.x > 0) || v.x >= 4294967296.0 || v.x != trunc(v.x)) { return NO; }
+            k = [Look spell:(UInt32)v.x to:piece at:0 room:64]; break;
+        case VString:
+            if (v.len > 60 || self.ascii || self.raw) { return NO; }
+            k = [Look quote:self.bytes from:(UInteger)[Machine place:v] many:(UInteger)v.len count:self.bytes.count to:piece at:0 room:63]; break;
+        case VNull: piece[0] = 'n'; piece[1] = 'u'; piece[2] = 'l'; piece[3] = 'l'; k = 4; break;
+        default: return NO;
+    }
+    if (k == 0 || k > 63) { return NO; }
+    if (!self.joined) { piece[k] = '\n'; k += 1; }
+    UInteger was = self.out.count; [self.out addObjectsFromArray:piece];
+    if (k < 64) { [self.out removeObjectsInRange:MakeRange(was + k, 64 - k)]; }
+    return YES;
+}
 - (void)print:(Value)v
 {
-    if (v.kind == VString && self.raw) { int at = [Machine place:v]; for (int i = 0; i < v.len; i++) { [self.out addObject:self.bytes[at + i]]; } }
+    if ([self printShort:v]) { self.last = v.kind; if (self.out.count > 60000 && !self.holding) { [self flush]; } return; }
+    if (v.kind == VString && self.raw) { int at = [Machine place:v]; [self put:at count:v.len]; }
     else if (v.kind == VObject && self.filled > 0 && (int)v.x == self.filled) { [self printInput]; }
     else { [self write:v indent:self.compact ? -1 : 0]; }
     self.last = v.kind;
     if (!self.joined) { [self.out addObject:'\n']; }
-    if (self.out.count > 60000) { [self flush]; }
+    if (self.out.count > 60000 && !self.holding) { [self flush]; }
 }
 - (BOOL)load:(String *)filter
 {

@@ -9,6 +9,15 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
 // The parser: names are resolved while it reads, so a node says how many entries up a variable lies.
 
 @implementation Machine (Parser)
+// `select(c) | f` is `if c then f else empty end`
+- (int)pipe:(int)a into:(int)b
+{
+    if (a >= 0 && b >= 0) {
+        Node d = self.nodes[a];
+        if (d.op == OIf && self.nodes[d.b].op == OIdentity && self.nodes[d.c].op == OEmpty) { return [self node:OIf a:d.a b:b c:d.c d:0]; }
+    }
+    return [self node:OPipe a:a b:b c:0 d:0];
+}
 - (int)node:(Op)op a:(int)a b:(int)b c:(int)c d:(int)d
 {
     [self.nodes addObject:(Node){op, a, b, c, d, 1, 1, 1, (Value){VNull, 0, 0}}];
@@ -111,7 +120,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     int mark = (int)self.scopes.count;
     while ([self takeWord:@"def"]) { [self define]; }
     int a = [self operators:0];
-    if (!self.broken && [self at:'|' but:'=']) { self.at += 1; int b = [self pipe]; a = [self node:OPipe a:a b:b c:0 d:0]; }
+    if (!self.broken && [self at:'|' but:'=']) { self.at += 1; int b = [self pipe]; a = [self pipe:a into:b]; }
     [self cutScopes:mark];
     return a;
 }
@@ -449,13 +458,19 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     if (![self take:@"}"]) { return [self stop:@"`}` was expected"]; }
     int from = (int)self.kids.count;
     for (int n in all) { [self.kids addObject:n]; }
-    return [self node:OObject a:0 b:from c:(int)all.count / 2 d:0];
+    // `d`: all keys are texts that stand there, and no two of them are the same
+    BOOL known = YES;
+    for (UInteger i = 0; i < all.count && known; i += 2) {
+        Node key = self.nodes[all[i]]; if (key.op != OConst || key.v.kind != VString) { known = NO; break; }
+        for (UInteger j = 0; j < i && known; j += 2) { if ([self same:self.nodes[all[j]].v as:key.v]) { known = NO; } }
+    }
+    return [self node:OObject a:0 b:from c:(int)all.count / 2 d:known ? 1 : 0];
 }
 // The value in `{a: 1 | 2}` goes up to a comma.
 - (int)operatorsInPair
 {
     int a = [self operators:1];
-    if ([self at:'|' but:'=']) { self.at += 1; int b = [self operatorsInPair]; a = [self node:OPipe a:a b:b c:0 d:0]; }
+    if ([self at:'|' but:'=']) { self.at += 1; int b = [self operatorsInPair]; a = [self pipe:a into:b]; }
     return a;
 }
 - (int)call:(Value)name
@@ -483,6 +498,8 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     }
     if ([self is:name word:@"range"] && n >= 1 && n <= 3) { return [self node:ORange a:0 b:from c:n d:0]; }
     if (n == 1) {
+        // so common that it is worth no call: `if f then . else empty end`
+        if ([self is:name word:@"select"]) { return [self node:OIf a:args[0] b:[self node:OIdentity a:0 b:0 c:0 d:0] c:[self node:OEmpty a:0 b:0 c:0 d:0] d:0]; }
         if ([self is:name word:@"path"]) { return [self node:OPath a:args[0] b:0 c:0 d:0]; }
         if ([self is:name word:@"last"]) { return [self node:OLast a:args[0] b:0 c:0 d:0]; }
         if ([self is:name word:@"first"]) { return [self node:OLimit a:args[0] b:[self constant:[self number:1]] c:0 d:0]; }

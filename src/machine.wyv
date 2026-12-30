@@ -20,6 +20,7 @@
 @property MutableArray<Scope> *scopes;
 @property MutableArray<Function> *functions;
 @property MutableArray<Byte> *out;
+@property BOOL holding;                  // nothing goes out yet
 @property int scopeBase;
 @property int depth;                         // how many entries of `envs` there are where the parser is
 @property int at;                            // where the parser is in `bytes`, and where its text ends
@@ -140,10 +141,13 @@
 - (void)literal:(int)at;
 - (void)complain:(String *)message;
 - (void)say:(String *)s;
+- (void)put:(int)at count:(int)n;
 - (void)quote:(Value)s;
 - (void)spell:(double)x;
 - (void)write:(Value)v indent:(int)indent;
 - (void)writeAll:(Value)v indent:(int)indent;
+- (BOOL)writeFlat:(Value)v;
+- (void)piece:(Array<Byte> *)piece many:(UInteger)k;
 - (Value)json:(Value)v;
 - (void)skip;
 - (Value)read:(int)deep;
@@ -176,6 +180,7 @@
 - (Value)name;
 - (int)stop:(String *)what;
 - (int)pipe;
+- (int)pipe:(int)a into:(int)b;
 - (int)bound;
 - (int)postfixOnly;
 - (int)operators:(int)least;
@@ -212,6 +217,7 @@
 - (Value)drop:(Value)paths from:(int)lo to:(int)hi level:(int)level of:(Value)v;
 - (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k;
 - (Value)one:(int)n of:(Value)v env:(int)env;
++ (int)compare:(int)op of:(Value)a and:(Value)b;
 - (int)then:(Then)t;
 - (int)push:(Env)e;
 - (int)up:(int)env by:(int)n;
@@ -244,6 +250,7 @@
 - (Value)format:(int)f of:(Value)v;
 - (BOOL)is:(Value)a sameAs:(Value)b;
 - (Value)bare:(Value)keys;
+- (BOOL)printShort:(Value)v;
 - (void)print:(Value)v;
 - (BOOL)load:(String *)filter;
 @end
@@ -296,6 +303,8 @@
 - (Value)readAs:(int)how;
 - (BOOL)fill:(int)least from:(Array<String *> *)files;
 - (void)shift;
+- (void)fillable;
+- (int)stream:(int)env then:(int)print;
 + (int)lines:(Array<Byte> *)b from:(int)from to:(int)to;
 - (int)line;
 - (String *)place;

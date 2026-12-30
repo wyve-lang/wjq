@@ -20,9 +20,9 @@
 - (void)keep { self.cellsKept = (int)self.cells.count; self.slotsKept = (int)self.slots.count; self.bytesKept = (int)self.bytes.count; }
 - (void)forget
 {
-    [self.cells removeObjectsInRange:MakeRange((UInteger)self.cellsKept, self.cells.count - (UInteger)self.cellsKept)];
-    [self.slots removeObjectsInRange:MakeRange((UInteger)self.slotsKept, self.slots.count - (UInteger)self.slotsKept)];
-    [self.bytes removeObjectsInRange:MakeRange((UInteger)self.bytesKept, self.bytes.count - (UInteger)self.bytesKept)];
+    if (self.cells.count != (UInteger)self.cellsKept) { [self.cells removeObjectsInRange:MakeRange((UInteger)self.cellsKept, self.cells.count - (UInteger)self.cellsKept)]; }
+    if (self.slots.count != (UInteger)self.slotsKept) { [self.slots removeObjectsInRange:MakeRange((UInteger)self.slotsKept, self.slots.count - (UInteger)self.slotsKept)]; }
+    if (self.bytes.count != (UInteger)self.bytesKept) { [self.bytes removeObjectsInRange:MakeRange((UInteger)self.bytesKept, self.bytes.count - (UInteger)self.bytesKept)]; }
     // what is remembered of texts that may be gone
     self.pattern = (Value){VNone, 0, 0}; self.patternFlags = (Value){VNone, 0, 0}; self.plainFrom = 0; self.plainTo = 0; self.longAt = -1; self.surroundings = (Value){VNull, 0, 0};
 }

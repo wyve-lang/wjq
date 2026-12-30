@@ -38,6 +38,7 @@ python3 tests/compare.py tests/errors.txt    # what is said when something is wr
 python3 tests/suite.py ./wjq                 # jq's own tests
 python3 tests/pieces.py ./wjq                # large, broken and odd input
 python3 tests/fields.py ./wjq                # some fields of random input, and odd spellings
+python3 tests/stream.py ./wjq 1 500          # `.[] | f` over random arrays, whole and broken
 python3 tests/groups.py ./wjq                # sorting, grouping and the like on many values
 python3 tests/owned.py ./wjq                 # random filters that change objects while older states are held
 ```
