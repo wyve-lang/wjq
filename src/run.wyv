@@ -1215,7 +1215,7 @@
     Byte piece[64]; UInteger k = 0;
     switch (v.kind) {
         case VNumber:
-            if (v.len != 0 || !(v.x > 0) || v.x >= 4294967296.0 || v.x != trunc(v.x)) { return NO; }
+            if (v.len != 0 || !(v.x > 0) || v.x >= 4294967296.0 || (double)(UInt32)v.x != v.x) { return NO; }
             k = [Look spell:(UInt32)v.x to:piece at:0 room:64]; break;
         case VString:
             if (v.len > 60 || self.ascii || self.raw) { return NO; }

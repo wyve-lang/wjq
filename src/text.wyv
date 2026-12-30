@@ -178,7 +178,7 @@
         if (need <= 64) {
             if (k + need > 64) { [self piece:piece many:k]; k = 0; }
             if (x.kind == VString) { got = [Look quote:self.bytes from:(UInteger)[Machine place:x] many:(UInteger)x.len count:self.bytes.count to:piece at:k room:64]; }
-            else if (x.kind == VNumber && x.len == 0 && x.x > 0 && x.x < 4294967296.0 && x.x == trunc(x.x)) { got = [Look spell:(UInt32)x.x to:piece at:k room:64]; }
+            else if (x.kind == VNumber && x.len == 0 && x.x > 0 && x.x < 4294967296.0 && (double)(UInt32)x.x == x.x) { got = [Look spell:(UInt32)x.x to:piece at:k room:64]; }
             else if (x.kind == VNull && k + 4 <= 64) { piece[k] = 'n'; piece[k + 1] = 'u'; piece[k + 2] = 'l'; piece[k + 3] = 'l'; got = 4; }
             else if (x.kind == VTrue && k + 4 <= 64) { piece[k] = 't'; piece[k + 1] = 'r'; piece[k + 2] = 'u'; piece[k + 3] = 'e'; got = 4; }
         }

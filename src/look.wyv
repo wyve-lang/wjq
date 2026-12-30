@@ -13,23 +13,23 @@
 + (UInteger)number:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 @bounds(b: n)
 + (UInteger)value:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
-@bounds(b: n)
-// The next key that may be a wanted one: where its quote is, and from bit 40 on how long it is, and 1. Without that: the end of the object.
-+ (UInt64)member:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask;
+// Over all that is in an object, from behind its `{`: where its `}` is, or more than `n`. `keys` are the wanted ones, each with its place from
+// bit 32 on and its length. In `spans` comes where the value of each is, from bit 32 on, and where it ends, and in bit 63 whether it is
+// a text without escapes, in bit 62 whether it is digits only. What is not there stays as it was.
+@bounds(b: n, keys: many, spans: many)
++ (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many;
 + (UInteger)bitOf:(UInteger)size first:(Byte)c;
 @bounds(b: n)
 + (UInteger)next:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
-@bounds(b: n)
-+ (UInteger)linesIn:(const Byte *)b count:(UInteger)n;
 @bounds(b: n, to: room)
 + (UInteger)quote:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n to:(Byte *)to at:(UInteger)at room:(UInteger)room;
 @bounds(to: room)
 + (UInteger)spell:(UInt32)n to:(Byte *)to at:(UInteger)at room:(UInteger)room;
 @bounds(b: n)
 + (BOOL)same:(const Byte *)b at:(UInteger)i and:(UInteger)j many:(UInteger)k count:(UInteger)n;
-// Up to nine digits with a `,` or `}` right behind them: the number, and in its last 8 bits how many bytes. -1 if it is anything else.
+// What up to nine digits say
 @bounds(b: n)
-+ (Int64)whole:(const Byte *)b from:(UInteger)i count:(UInteger)n;
++ (int)few:(const Byte *)b from:(UInteger)i to:(UInteger)end count:(UInteger)n;
 // Where the first letter is that is not written as it is in a string
 @bounds(b: n)
 + (UInteger)asIs:(const Byte *)b from:(UInteger)i count:(UInteger)n;
@@ -92,13 +92,11 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     for (UInteger at = 0; at < k; at++) { if (b[i + at] != b[j + at]) { return NO; } }
     return YES;
 }
-+ (Int64)whole:(const Byte *)b from:(UInteger)i count:(UInteger)n
++ (int)few:(const Byte *)b from:(UInteger)i to:(UInteger)end count:(UInteger)n
 {
-    UInteger before = i; if (i < n && b[i] == ' ') { i += 1; }
-    UInteger first = i; UInt32 x = 0;
-    while (i < n && b[i] >= '0' && b[i] <= '9' && i - first < 9) { x = x * 10 + ((UInt32)b[i] - 48); i += 1; }
-    if (i == first || i >= n || (b[i] != ',' && b[i] != '}')) { return -1; }
-    return (Int64)x << 8 | (Int64)(i - before);
+    int x = 0; if (end > n || end - i > 9) { return 0; }
+    while (i < end) { x = x * 10 + ((int)b[i] - 48); i += 1; }
+    return x;
 }
 + (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n
 {
@@ -227,33 +225,81 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 + (UInteger)bitOf:(UInteger)size first:(Byte)c { return (size * 8 + (UInteger)c) & 63; }
 // The quote before the next key that may be one of those in `mask`, or the `}` at the end. A key with an escape in it is
 // another one only after it is read, so that is left to `read:`.
-+ (UInt64)member:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask
+// All of it is one loop, as a call for each value would cost more than most values do. Bit 0 of `kinds` says whether what was opened last is
+// an object, bit 1 the one around it, and so on.
++ (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many
 {
+    UInt64 kinds = 1, marks = 0; UInteger bad = n + 1, hit = many, start = 0; int level = 0; BOOL key = YES;
     for (;;) {
-        if (i < n && b[i] != '"') { i = [Look blank:b from:i count:n]; }
-        if (i >= n || b[i] != '"') { return (UInt64)n + 1; }
-        UInteger quote = i; i += 1;
-        while (i + 4 <= n) {
-            if (plainLetters[b[i]] == 0) { break; }
-            if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
-            if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
-            if (plainLetters[b[i + 3]] == 0) { i += 3; break; }
-            i += 4;
+        if (key) {
+            if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
+            if (i >= n || b[i] != '"') { return bad; }
+            UInteger quote = i; i += 1;
+            while (i + 4 <= n) {
+                if (plainLetters[b[i]] == 0) { break; }
+                if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
+                if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
+                if (plainLetters[b[i + 3]] == 0) { i += 3; break; }
+                i += 4;
+            }
+            while (i < n && plainLetters[b[i]] != 0) { i += 1; }
+            if (i >= n) { return bad; }
+            if (b[i] != '"') {
+                if (level == 0) { return bad; }
+                i = [Look string:b from:i count:n]; if (i > n) { return bad; }
+            } else {
+                if (level == 0 && (mask >> [Look bitOf:i - quote - 1 first:b[quote + 1]] & 1) != 0) {
+                    UInteger size = i - quote - 1; hit = many;
+                    for (UInteger k = 0; k < many && hit == many; k++) {
+                        if ((keys[k] & 0xFFFFFFFF) == (UInt64)size && [Look same:b at:(UInteger)(keys[k] >> 32) and:quote + 1 many:size count:n]) { hit = k; }
+                    }
+                }
+                i += 1;
+            }
+            if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
+            if (i >= n || b[i] != ':') { return bad; }
+            i += 1; key = NO;
         }
-        while (i < n && plainLetters[b[i]] != 0) { i += 1; }
-        if (i >= n || b[i] != '"') { return (UInt64)n + 1; }
-        if ((mask >> [Look bitOf:i - quote - 1 first:b[quote + 1]] & 1) != 0) { return i + 1 < n && b[i + 1] == ':' ? (UInt64)(i - quote) << 40 | (UInt64)quote : (UInt64)n + 1; }
-        i += 1;
-        if (i < n && b[i] != ':') { i = [Look blank:b from:i count:n]; }
-        if (i >= n || b[i] != ':') { return (UInt64)n + 1; }
-        i = [Look next:b from:i + 1 count:n deep:1];
-        if (i < n && b[i] != ',' && b[i] != '}') { i = [Look blank:b from:i count:n]; }
-        if (i >= n) { return (UInt64)n + 1; }
-        if (b[i] == '}') { return (UInt64)i; }
-        if (b[i] != ',') { return (UInt64)n + 1; }
-        i += 1;
+        if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
+        if (i >= n) { return bad; }
+        Byte c = b[i]; if (level == 0) { start = i; marks = 0; }
+        if (c == '"') {
+            i += 1;
+            while (i + 4 <= n) {
+                if (plainLetters[b[i]] == 0) { break; }
+                if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
+                if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
+                if (plainLetters[b[i + 3]] == 0) { i += 3; break; }
+                i += 4;
+            }
+            while (i < n && plainLetters[b[i]] != 0) { i += 1; }
+            if (i >= n) { return bad; }
+            if (b[i] == '"') { i += 1; marks = 2; } else { i = [Look string:b from:i count:n]; if (i > n) { return bad; } }
+        } else if (c == '{' || c == '[') {
+            if (level >= 60) { return bad; }
+            i += 1; if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
+            if (i >= n) { return bad; }
+            if (b[i] == (c == '{' ? '}' : ']')) { i += 1; }
+            else { level += 1; kinds = kinds << 1; if (c == '{') { kinds |= 1; } key = c == '{'; continue; }
+        } else if (c >= '0' && c <= '9') {
+            UInteger first = i; i += 1;
+            while (i < n && b[i] >= '0' && b[i] <= '9') { i += 1; }
+            if (i >= n) { return bad; }
+            if (b[i] == '.' || b[i] == 'e' || b[i] == 'E') { i = [Look number:b from:first count:n]; if (i > n) { return bad; } } else { marks = 1; }
+        } else { i = [Look value:b from:i count:n deep:1]; if (i > n) { return bad; } }
+        // what follows it: more, or the end of one or some of those it is in
+        for (;;) {
+            if (level == 0 && hit < many) { spans[hit] = marks << 62 | (UInt64)start << 32 | (UInt64)i; hit = many; }
+            if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
+            if (i >= n) { return bad; }
+            Byte d = b[i];
+            if (d == ',') { i += 1; key = (kinds & 1) != 0; break; }
+            if (d != ((kinds & 1) != 0 ? '}' : ']')) { return bad; }
+            if (level == 0) { return i; }
+            i += 1; level -= 1; kinds >>= 1; marks = 0;
+        }
     }
-    return (UInt64)n + 1;
+    return bad;
 }
 // As `value:`, with the way for what most values are, a short text or a whole number, in place.
 + (UInteger)next:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep
@@ -276,11 +322,5 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         }
     }
     return [Look value:b from:i count:n deep:deep];
-}
-+ (UInteger)linesIn:(const Byte *)b count:(UInteger)n
-{
-    UInteger many = 0;
-    for (UInteger i = 0; i < n; i++) { many += b[i] == '\n' ? 1 : 0; }
-    return many;
 }
 @end

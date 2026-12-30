@@ -88,6 +88,7 @@
 @property int filled;                        // the object that each input fills, or -1
 @property int filledFrom;                    // where the input is that filled it
 @property int filledTo;
+@property MutableArray<UInt64> *wantedKeys;  // where they lie, and how long they are, for `Look`
 @property UInt64 wantedMask;                  // a bit for the length and the first letter of each of these
 @property MutableArray<Value> *wanted;        // the keys of an input that the filter looks at, if it looks at nothing else
 @property int file;                          // what is read from, -1 between two files

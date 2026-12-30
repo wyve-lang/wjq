@@ -66,7 +66,8 @@
 // How the inputs are read: 0 as they are, 1 only what is wanted of each, 2 only that of what is in each.
 - (void)maskWanted
 {
-    self.wantedMask = 0;
+    self.wantedMask = 0; [self.wantedKeys removeAllObjects];
+    for (int i = 0; i < 16; i++) { UInt64 key = 0xFFFFFFFF; if (i < (int)self.wanted.count) { Value w = self.wanted[i]; key = (UInt64)[Machine place:w] << 32 | (UInt64)w.len; } [self.wantedKeys addObject:key]; }
     for (Value w in self.wanted) { self.wantedMask |= (UInt64)1 << [Look bitOf:(UInteger)w.len first:w.len > 0 ? self.bytes[(int)w.x] : (Byte)'"']; }
 }
 - (int)lookAhead
@@ -74,6 +75,7 @@
     self.filled = -1;            // `{}` lies at 0
     self.passedOn = 1;
     int uses = [self usesOf:self.argument deep:0];
+    if (self.wanted.count > 16) { uses = 0; }
     if (uses == 1 || (uses == 2 && self.compact && !self.sorted && !self.ascii)) {
         // where nothing is looked at there still has to be an object to stand for the input
         if (uses == 2 && self.wanted.count == 0) { [self.wanted addObject:(Value){VString, 0, 0}]; }
@@ -83,7 +85,7 @@
     }
     [self.wanted removeAllObjects]; self.passedOn = 1;
     Node d = self.nodes[self.argument];
-    if (d.op == OPipe && self.nodes[d.a].op == OIterate && self.nodes[self.nodes[d.a].a].op == OIdentity && [self usesOf:d.b deep:0] == 1) { [self maskWanted]; [self fillable]; return 2; }
+    if (d.op == OPipe && self.nodes[d.a].op == OIterate && self.nodes[self.nodes[d.a].a].op == OIdentity && [self usesOf:d.b deep:0] == 1 && self.wanted.count <= 16) { [self maskWanted]; [self fillable]; return 2; }
     [self.wanted removeAllObjects]; return 0;
 }
 // The next value, with those pairs only that are wanted if it is an object.
@@ -97,39 +99,27 @@
 }
 - (Value)readWanted
 {
-    [self skip];
-    int start = self.inputAt; self.filledFrom = start; UInteger n = (UInteger)self.inputEnd, i = (UInteger)start + 1;
+    if (self.inputAt >= self.inputEnd || self.bytes[self.inputAt] != '{') { [self skip]; }
+    int start = self.inputAt; self.filledFrom = start;
     if (start >= self.inputEnd || self.bytes[start] != '{') { return [self read:1]; }
-    Value o = {VObject, 0, 0}; int filled = self.filled;
-    if (filled > 0) { o = (Value){VObject, (int)self.wanted.count, filled}; for (int j = 0; j < o.len; j++) { self.cells[filled + 2 * j + 1] = (Value){VNull, 0, 0}; } }
-    for (;;) {
-        UInt64 at = [Look member:self.bytes from:i count:n mask:self.wantedMask]; int size = (int)(at >> 40) - 1; i = (UInteger)(at & 0xFFFFFFFFFF);
-        if (i > n) { break; }
-        if (size < 0) { self.inputAt = (int)i + 1; self.filledTo = (int)i + 1; return o; }
-        int key = (int)i + 1, found = -1;
-        for (int j = 0; j < (int)self.wanted.count && found < 0; j++) { Value w = self.wanted[j]; if (w.len == size && [Look same:self.bytes at:(UInteger)[Machine place:w] and:(UInteger)key many:(UInteger)size count:self.bytes.count]) { found = j; } }
-        i += (UInteger)size + 2;        // where its `:` is
-        if (found >= 0) {
-            if (filled > 0) {
-                Int64 few = [Look whole:self.bytes from:i + 1 count:n];
-                if (few >= 0) {
-                    self.cells[filled + 2 * found + 1] = (Value){VNumber, 0, (double)(few >> 8)}; i += 1 + (UInteger)(few & 255);
-                    if (self.bytes[i] == '}') { self.inputAt = (int)i + 1; self.filledTo = (int)i + 1; return o; }
-                    i += 1; continue;
-                }
-            }
-            self.inputAt = (int)i + 1; Value v = [self read:1]; if (self.state != 0) { break; }
-            if (filled > 0) { self.cells[filled + 2 * found + 1] = v; } else { o = [self put:v key:self.wanted[found] in:o]; }
-            i = (UInteger)self.inputAt;
-        } else { i = [Look value:self.bytes from:i + 1 count:n deep:1]; if (i > n) { break; } }
-        i = [Look blank:self.bytes from:i count:n];
-        if (i >= n) { break; }
-        if (self.bytes[i] == '}') { self.inputAt = (int)i + 1; self.filledTo = (int)i + 1; return o; }
-        if (self.bytes[i] != ',') { break; }
-        i += 1;
-    }
+    UInteger n = (UInteger)self.inputEnd, many = (UInteger)self.wanted.count;
+    UInt64 spans[16] = {0};
+    UInteger i = many > 16 || self.wantedKeys.count != 16 ? n + 1 : [Look members:self.bytes from:(UInteger)start + 1 count:n mask:self.wantedMask keys:self.wantedKeys spans:spans many:16];
     // it is empty, or odd, or no JSON at all
-    self.state = 0; self.inputAt = start; return [self read:0];
+    if (i >= n) { return [self read:0]; }
+    int filled = self.filled;
+    for (int k = 0; k < (int)many; k++) {
+        UInt64 span = spans[k]; int cell = filled + 2 * k + 1;
+        if (span == 0) { self.cells[cell] = (Value){VNull, 0, 0}; continue; }
+        int from = (int)(span >> 32 & 0x3FFFFFFF), to = (int)(span & 0xFFFFFFFF);
+        if (span >> 63 != 0) { self.cells[cell] = (Value){VString, to - from - 2, from + 1}; continue; }
+        if (span >> 62 != 0 && to - from <= 9) { self.cells[cell] = (Value){VNumber, 0, (double)[Look few:self.bytes from:(UInteger)from to:(UInteger)to count:n]}; continue; }
+        self.inputAt = from; Value v = [self read:1];
+        if (self.state != 0) { self.state = 0; self.inputAt = start; return [self read:0]; }
+        self.cells[cell] = v;
+    }
+    self.inputAt = (int)i + 1; self.filledTo = (int)i + 1;
+    return many == 0 ? (Value){VObject, 0, 0} : (Value){VObject, (int)many, filled};
 }
 // At least so much more of the input behind what is there, unless it ends. NO if a file cannot be read.
 - (BOOL)fill:(int)least from:(Array<String *> *)files
@@ -145,11 +135,12 @@
         Int64 n = [POSIX file:self.file read:buffer count:65536];
         if (n < 0) { return NO; }
         if (n == 0) { if (self.file > 0) { [POSIX close:self.file]; } self.file = -1; continue; }
-        int lines = 0;
-        if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } }
+        // what is behind `n` counts for nothing
+        if (n < 65536) { for (int i = (int)n; i < 65536; i++) { buffer[i] = 0; } }
+        int lines = 0; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; }
+        if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; }
         else {
             UInteger was = self.bytes.count + (UInteger)n; [self.bytes addObjectsFromArray:buffer]; [self.bytes removeObjectsInRange:MakeRange(was, (UInteger)(65536 - n))];
-            for (int i = 0; i < (int)n; i++) { lines += buffer[i] == '\n' ? 1 : 0; }
         }
         self.allLines += lines;
         got += (int)n;
