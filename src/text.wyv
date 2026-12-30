@@ -382,6 +382,25 @@
     self.inputAt += (int)w.length;
     return YES;
 }
+// After a `[`: whole numbers of up to nine digits up to the `]` go right where the array is to be. If something else comes, those before it
+// go to `found`, and it gives VNone.
+- (Value)numbers
+{
+    int at = self.inputAt, was = (int)self.cells.count, n = 0;
+    for (;;) {
+        Int64 few = [Look element:self.bytes from:(UInteger)at count:(UInteger)self.inputEnd];
+        if (few < 0) { break; }
+        if (n == 0) { [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){0, 0, 0}]; }
+        [self.cells addObject:(Value){VNumber, few < 256 ? 1 : 0, (double)(few >> 8)}]; n += 1;
+        at += (int)(few & 255) + 1;
+        if (self.bytes[at - 1] == ']') { self.inputAt = at; self.cells[was + 1] = (Value){n, n, 0}; return (Value){VArray, n, was + 2}; }
+    }
+    if (n > 0) {
+        for (int i = 0; i < n; i++) { [self.found addObject:self.cells[was + 2 + i]]; }
+        [self.cells removeObjectsInRange:MakeRange((UInteger)was, (UInteger)n + 2)]; self.inputAt = at;
+    }
+    return (Value){VNone, 0, 0};
+}
 - (Value)read:(int)deep
 {
     [self skip];
@@ -393,6 +412,7 @@
         BOOL pairs = c == '{'; int from = (int)self.found.count; Value o = {VObject, 0, 0};
         self.inputAt += 1; [self skip];
         if (self.inputAt < self.inputEnd && self.bytes[self.inputAt] == (pairs ? '}' : ']')) { self.inputAt += 1; return (Value){pairs ? VObject : VArray, 0, 0}; }
+        if (!pairs) { Value all = [self numbers]; if (all.kind == VArray) { return all; } }
         for (;;) {
             Value key = {VNull, 0, 0};
             if (pairs) {
