@@ -1191,11 +1191,17 @@
         case NPow: return a.kind == VNumber && b.kind == VNumber ? [self number:pow(a.x, b.x)] : [self fail:[String stringWithFormat:@"%@ number required", [self shown:a.kind == VNumber ? b : a]]];
         case NExplode: {
             if (v.kind != VString) { return [self fail:@"explode input must be a string"]; }
-            for (int i = 0; i < v.len;) {
-                int x = [Regex letterIn:self.bytes length:self.bytes.count at:at + i];
-                [self.found addObject:[self number:x]]; i += [Regex stepIn:self.bytes[at + i]];
+            if (v.len == 0) { return (Value){VArray, 0, 0}; }
+            // right where it is to be
+            int was = (int)self.cells.count, n = 0;
+            [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){0, 0, 0}];
+            for (int i = 0; i < v.len; n += 1) {
+                Byte c = self.bytes[at + i]; int x = (int)c;
+                if (x < 128) { i += 1; } else { x = [Regex letterIn:self.bytes length:self.bytes.count at:at + i]; i += [Regex stepIn:c]; }
+                [self.cells addObject:(Value){VNumber, 0, (double)x}];
             }
-            return [self array:from];
+            self.cells[was + 1] = (Value){n, n, 0};
+            return (Value){VArray, n, was + 2};
         }
         case NImplode: {
             if (v.kind != VArray) { return [self fail:@"implode input must be an array"]; }
