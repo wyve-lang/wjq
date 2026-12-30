@@ -332,6 +332,8 @@
     Byte line[4096]; UInteger used = 0; BOOL any = NO; Node top = self.nodes[self.argument]; int filled = self.filled, cell = top.op == OField && top.d > 0 ? filled + 2 * top.d - 1 : -1;
     Ask ask = [self ask:self.argument]; BOOL quick = ask.test >= 0 || ask.give > -2; UInt64 spans[16] = {0};
     while (self.inputAt < self.inputEnd) {
+        // so that what is behind the last one does not count as one that went well
+        if (self.bytes[self.inputAt] == '\n' || self.bytes[self.inputAt] == ' ') { self.inputAt += 1; continue; }
         int told[4] = {0};
         if (quick) {
             [self out:line many:used]; used = 0;

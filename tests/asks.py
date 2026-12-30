@@ -19,6 +19,7 @@ for _ in range(N):
     t=r.choice(["\n","\n","\n"," ","","\n\n","\r\n"]).join(o() if r.random()<.97 else v() for _ in range(r.choice([1,5,40,300])))
     arr=r.random()<.35
     if arr: t=r.choice(["\n",""," "]).join(r.choice(["["," [ ","[\n"])+r.choice([",",",",", "," , ","\n,","\t,\r\n"]).join(o() if r.random()<.98 else v() for _ in range(r.choice([0,1,5,40,300])))+r.choice(["]"," ]","\n]"]) for _ in range(r.choice([1,1,3])))
+    if r.random()<.3: t+=r.choice(["\n","  ","\n5","\n5\n","\n[1] \n",'\n"x"\n\n'])
     if r.random()<.2: i=r.randrange(len(t)); t=t[:i]+r.choice(["}","{",'"',",","x",""])+t[i+1:]
     p="%s %s %s"%(k(),r.choice(["<",">","<=",">=","==","!="]),r.choice(["5","4","0","-0","5.5","-3","1e1","123456789","12345678901234567890",'"x"',"null","nan"]))
     if r.random()<.15: p="5 < "+k()
