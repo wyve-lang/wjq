@@ -390,6 +390,19 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
 {
     if (self.surroundings.kind == VObject) { return self.surroundings; }
     Value o = [self object:64]; UInt64 word[8] = {0};
+    // Linux has it as a file. To ask the C library for its variable stops a program that has this library inside
+    Result<String *> *file = [String stringWithContentsOfFile:@"/proc/self/environ"];
+    if (file.ok) {
+        Value all = [self text:file.value]; int at = (int)all.x, n = all.len, first = 0, cut = -1;
+        for (int i = 0; i < n; i++) {
+            Byte c = self.bytes[at + i];
+            if (c == '=' && cut < 0) { cut = i; }
+            if (c != 0) { continue; }
+            if (cut >= 0) { o = [self put:(Value){VString, i - cut - 1, at + cut + 1} key:(Value){VString, cut - first, at + first} in:o]; }
+            first = i + 1; cut = -1;
+        }
+        self.surroundings = o; return o;
+    }
     UInteger place = [C library:0 find:@"environ"];
     if (place == 0) { place = [C library:-2 find:@"environ"]; }
     if (place != 0) {

@@ -19,6 +19,8 @@ It needs a Wyve that is newer than 0.4.0: the `develop` branch. The fast form ta
 wyvec exe wjq.wyv -o wjq
 ```
 
+On Linux, `--static` puts the C library into the program. It starts sooner then, and needs nothing else where it runs.
+
 `./wjq --help` lists the options.
 
 ## How it works

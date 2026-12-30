@@ -127,9 +127,9 @@
         String *dir = [self plain:one];
         if ([dir hasPrefix:@"$ORIGIN"]) { continue; }
         if ([dir hasPrefix:@"~"]) {
-            Value home = [self get:[self text:@"HOME"] of:[self environment]];
-            if (home.kind != VString) { continue; }
-            dir = [String stringWithFormat:@"%@%@", [self plain:home], [dir substringFromIndex:1]];
+            Result<String *> *home = [Environment valueForName:@"HOME"];
+            if (!home.ok) { continue; }
+            dir = [String stringWithFormat:@"%@%@", home.value, [dir substringFromIndex:1]];
         } else if ((own || i == 0) && ![dir hasPrefix:@"/"] && self.origin.kind == VString && self.origin.len > 0) { dir = [String stringWithFormat:@"%@/%@", [self plain:near], dir]; }
         String *flat = [String stringWithFormat:@"%@/%@%@", dir, rel, ending], *deep = [String stringWithFormat:@"%@/%@/%@%@", dir, rel, last, ending];
         Result<String *> *a = [String stringWithContentsOfFile:flat];
@@ -225,10 +225,10 @@
 {
     String *dir = given;
     if (self.libs.kind != VArray) { self.libs = (Value){VArray, 0, 0}; }
-    Value here = [self get:[self text:@"PWD"] of:[self environment]];
-    if (![dir hasPrefix:@"/"] && ![dir hasPrefix:@"~"] && ![dir hasPrefix:@"$ORIGIN"] && here.kind == VString) {
+    Result<String *> *here = [Environment valueForName:@"PWD"];
+    if (![dir hasPrefix:@"/"] && ![dir hasPrefix:@"~"] && ![dir hasPrefix:@"$ORIGIN"] && here.ok) {
         while ([dir hasPrefix:@"./"]) { dir = [dir substringFromIndex:2]; }
-        dir = [dir isEqualToString:@"."] ? [self plain:here] : [String stringWithFormat:@"%@/%@", [self plain:here], dir];
+        dir = [dir isEqualToString:@"."] ? here.value : [String stringWithFormat:@"%@/%@", here.value, dir];
     }
     Value libs = self.libs;
     self.libs = [self append:libs item:[self text:dir]];
@@ -236,9 +236,9 @@
 // `~/.jq`, if that is a file: what is defined there is there for all.
 - (void)atHome
 {
-    Value home = [self get:[self text:@"HOME"] of:[self environment]];
-    if (home.kind != VString) { return; }
-    String *path = [String stringWithFormat:@"%@/.jq", [self plain:home]];
+    Result<String *> *home = [Environment valueForName:@"HOME"];
+    if (!home.ok) { return; }
+    String *path = [String stringWithFormat:@"%@/.jq", home.value];
     Result<String *> *file = [String stringWithContentsOfFile:path];
     if (file.ok) { [self open:path as:(Value){VNone, 0, 0}]; }
 }

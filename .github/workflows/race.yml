@@ -27,12 +27,12 @@ jobs:
         with: {repository: wyve-lang/wyve, path: wyve, fetch-depth: 0}
       - name: Build
         run: |
-          grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
+          grep . /sys/kernel/mm/transparent_hugepage/enabled; grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
           wyve/rattle/linux/get.sh "$RUNNER_TEMP/rattle"; r=$RUNNER_TEMP/rattle; mkdir -p out
           for v in $WYVE; do
             git -C wyve checkout -q --detach "$(git -C wyve rev-parse --verify --quiet --end-of-options "origin/$v^{commit}" || git -C wyve rev-parse --verify --end-of-options "$v^{commit}")"
             wyve/rattle/linux/build.sh "$r/build/rattle" "$r/library" "$RUNNER_TEMP/w-$v" wyvec > build.log 2>&1 || { tail -30 build.log; exit 1; }
-            time WYVE_CACHE= "$RUNNER_TEMP/w-$v/wyvec" exe wjq.wyv -o "out/$v"; ls -l "out/$v"
+            time WYVE_CACHE= "$RUNNER_TEMP/w-$v/wyvec" exe wjq.wyv --static -o "out/$v"; ls -l "out/$v"
           done
           curl -sSfL --retry 3 -o kjq.tgz https://github.com/kovalang-org/kjq/releases/download/v0.2.2/kjq-0.2.2-linux-x86_64.tar.gz
           echo "0ec373b9944a30d554d02127497e6e7a8c6d30bb3be8612d6701fe1d596437c0  kjq.tgz" | sha256sum -c --quiet; tar -xzf kjq.tgz
