@@ -70,6 +70,10 @@
 @property int cellsKept;                     // where the filter's own values end: what comes after goes when an input is done with
 @property int slotsKept;
 @property int bytesKept;
+@property int filled;                        // the object that each input fills, or -1
+@property int filledFrom;                    // where the input is that filled it
+@property int filledTo;
+@property UInt64 wantedMask;                  // a bit for the length and the first letter of each of these
 @property MutableArray<Value> *wanted;        // the keys of an input that the filter looks at, if it looks at nothing else
 @property int file;                          // what is read from, -1 between two files
 @property int nextFile;
@@ -264,12 +268,11 @@
 @end
 
 @interface Machine (Lazy)
-+ (int)blank:(Array<Byte> *)b from:(int)i to:(int)end;
-+ (int)over:(Array<Byte> *)b from:(int)i to:(int)end deep:(int)deep;
-+ (int)overString:(Array<Byte> *)b from:(int)i to:(int)end;
 - (int)usesOf:(int)n deep:(int)deep;
 - (int)lookAhead;
+- (void)maskWanted;
 - (Value)readWanted;
+- (void)printInput;
 - (Value)readAs:(int)how;
 - (BOOL)fill:(int)least from:(Array<String *> *)files;
 - (void)shift;
@@ -277,4 +280,15 @@
 - (int)line;
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
++ (UInteger)blank:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
++ (UInteger)plain:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
++ (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
++ (UInteger)string:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
++ (UInteger)number:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
++ (UInteger)value:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;;
++ (UInteger)member:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask;;
++ (UInteger)bitOf:(UInteger)size first:(Byte)c;;
++ (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;;
++ (UInteger)exactString:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
++ (UInteger)exactNumber:(const Byte *)b from:(UInteger)i count:(UInteger)n;;
 @end

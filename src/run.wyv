@@ -101,8 +101,9 @@
             case OBinary: {
                 // most often one side is `.` and the other a number that stands there
                 Node l = self.nodes[d.a], r = self.nodes[d.b]; Value a = v, b = r.v;
-                if (l.op == OConst) { a = l.v; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
+                // jq works the right side out first
                 if (r.op == OIdentity) { b = v; } else if (r.op != OConst) { b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
+                if (l.op == OConst) { a = l.v; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
                 if (a.kind == VNumber && b.kind == VNumber) {
                     if (d.c == '+') { return (Value){VNumber, 0, a.x + b.x}; }
                     if (d.c == '-') { return (Value){VNumber, 0, a.x - b.x}; }
@@ -118,6 +119,7 @@
             }
             case OField: {
                 Value a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; }
+                if (d.d > 0 && a.kind == VObject && (int)a.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
                 Value key = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; }
                 return [self get:key of:a];
             }
@@ -232,7 +234,7 @@
 {
     [self.ways addObject:(Way2){kind, n, env, k, i, self.envsUsed, self.thensUsed, v, p}];
 }
-- (void)cannotIterate:(Value)v { [self fail:v.kind == VNull ? @"Cannot iterate over null" : [String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
+- (void)cannotIterate:(Value)v { [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
 // Gives each result of `n` to `k`. What is still to be tried lies in `ways`, the last one first: when a result is dealt with, the machine goes
 // back to it. So nothing is called however deep a filter goes, and `break`, `limit` and errors only cut `ways`.
 - (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k
@@ -1074,6 +1076,7 @@
 - (void)print:(Value)v
 {
     if (v.kind == VString && self.raw) { int at = [Machine place:v]; for (int i = 0; i < v.len; i++) { [self.out addObject:self.bytes[at + i]]; } }
+    else if (v.kind == VObject && self.filled > 0 && (int)v.x == self.filled) { [self printInput]; }
     else { [self write:v indent:self.compact ? -1 : 0]; }
     self.last = v.kind;
     if (!self.joined) { [self.out addObject:'\n']; }
