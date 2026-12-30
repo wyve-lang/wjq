@@ -46,6 +46,8 @@ python3 tests/groups.py ./wjq                # sorting, grouping and the like on
 python3 tests/steps.py ./wjq 1 500           # random arithmetic over arrays
 python3 tests/loops.py ./wjq 1 500           # random loops, joins, texts in JSON and entries
 python3 tests/letters.py ./wjq 1 400         # bytes that are no letters
+python3 tests/asks.py ./wjq 1 800            # `.k` and `select(.k < 5) | …` over many objects, also broken ones
+python3 tests/doubles.py ./wjq 1             # how doubles are written
 python3 tests/keys.py ./wjq 1                # keys that come twice
 python3 tests/orders.py ./wjq                # whole numbers of many widths, sorted and grouped
 python3 tests/owned.py ./wjq                 # random filters that change objects while older states are held

@@ -332,6 +332,8 @@
 - (int)line;
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
+- (Value)take:(Array<UInt64> *)spans from:(int)start to:(int)end;
+- (Ask)ask;
 @end
 
 @interface Machine (Owned)

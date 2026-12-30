@@ -58,6 +58,12 @@
 + (UInteger)asIs:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 @bounds(b: n, to: room)
 + (void)copy:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n to:(Byte *)to room:(UInteger)room;
+// One object after the other from `i` on, with nothing but blanks between them. Those for which what `ask` says does not hold are passed over.
+// Of the others what it asks for is written, on a line of its own if `lines`. Goes on as long as all that it meets is short and plain, and gives
+// the place of the first object that is not done. `told` gets how much of `to` is used, what the last value was, and where that object
+// ends, if it was looked through: then `spans` says where its values are.
+@bounds(b: n, keys: many, spans: many, to: room, told: four)
++ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four;
 // The place after the value at `i` if it is written just as `write:indent:` would write it on one line, or more than `n`
 @bounds(b: n)
 + (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
@@ -391,6 +397,56 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         }
     }
     return bad;
+}
++ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four
+{
+    UInteger used = 0, over = 0; int last = -1;
+    if (wanted == 0 || wanted > many || four < 3 || room < 80) { return i; }
+    while (i < n) {
+        if (b[i] == '\n' || b[i] == ' ') { i += 1; continue; }
+        if (b[i] != '{' || used > room - 80) { break; }
+        for (UInteger k = 0; k < wanted; k++) { spans[k] = 0; }
+        UInteger end = [Look members:b from:i + 1 count:n mask:mask keys:keys spans:spans many:many];
+        if (end >= n) { break; }
+        over = end + 1;
+        if (ask.test >= 0 && (UInteger)ask.test < many) {
+            UInt64 span = spans[ask.test]; UInteger from = (UInteger)(span >> 32 & 0x3FFFFFFF), till = (UInteger)(span & 0xFFFFFFFF);
+            if (span >> 62 != 1 || till - from > 9) { break; }
+            double x = (double)[Look few:b from:from to:till count:n];
+            BOOL is = ask.op == '<' ? x < ask.limit : ask.op == '>' ? x > ask.limit : ask.op == 'l' ? x <= ask.limit : ask.op == 'g' ? x >= ask.limit : ask.op == 'e' ? x == ask.limit : x != ask.limit;
+            if (!is) { i = over; over = 0; continue; }
+        }
+        if (ask.give == -2) { break; }
+        if (ask.give == -1) {
+            // the object as it came
+            UInteger k = over - i;
+            if (k > room - 80 || used > room - 80 - k || [Look exact:b from:i count:over deep:0] != over) { break; }
+            [Look copy:b from:i many:k count:n to:to at:used room:room];
+            used += k; last = VObject;
+        } else if ((UInteger)ask.give < many) {
+            UInt64 span = spans[ask.give]; UInteger from = (UInteger)(span >> 32 & 0x3FFFFFFF), k = (UInteger)(span & 0xFFFFFFFF) - from;
+            if (span == 0) { to[used] = 'n'; to[used + 1] = 'u'; to[used + 2] = 'l'; to[used + 3] = 'l'; used += 4; last = VNull; }
+            else if (span >> 62 == 0 || k > 60 || from >= n || k > n - from) { break; }
+            else if (span >> 63 == 0) {
+                // digits stand as they are, but for zeros in front and more of them than a number holds
+                if (k > 15 || (k > 1 && b[from] == '0')) { break; }
+                for (UInteger j = 0; j < k; j++) { to[used + j] = b[from + j]; }
+                used += k; last = VNumber;
+            } else if (raw) {
+                for (UInteger j = 2; j < k; j++) { to[used + j - 2] = b[from + j - 1]; }
+                used += k - 2; last = VString;
+            } else {
+                UInt32 good = 1;
+                for (UInteger j = 0; j < k; j++) { Byte c = b[from + j]; if (j > 0 && j < k - 1) { good &= (UInt32)exactLetters[c]; } to[used + j] = c; }
+                if (good == 0) { break; }
+                used += k; last = VString;
+            }
+        } else { break; }
+        if (lines) { to[used] = '\n'; used += 1; }
+        i = over; over = 0;
+    }
+    told[0] = (int)used; told[1] = last; told[2] = (int)over;
+    return i;
 }
 // As `value:`, with the way for what most values are, a short text or a whole number, in place.
 + (UInteger)next:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep
