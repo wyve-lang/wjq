@@ -127,7 +127,6 @@ static String *const definitions[] = {
     @"IN/2", @"def IN(src; s): any(src == s; .);",
     @"match/2", @"def match(re; mode): _match(re; mode) | .[];",
     @"test/2", @"def test(re; mode): _test(re; mode);",
-    @"ascii/0", @"",
     @"toarray/0", @"def toarray: if type == \"array\" then . else [.] end;",
     @"date/0", @"def date: todate;",
     @"_strindices/1", @"def _strindices($i): if type != \"string\" then error(\"\\(type) (\\(tojson)) cannot be searched, as it is not a string\") elif ($i | type) != \"string\" then error(\"\\($i | type) (\\($i | tojson)) is not a string\") else _indices($i) end;",
