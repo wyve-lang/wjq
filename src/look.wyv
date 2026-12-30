@@ -328,8 +328,9 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     UInt64 kinds = 1, marks = 0; UInteger bad = n + 1, hit = many, start = 0; int level = 0; BOOL key = YES;
     for (;;) {
         if (key) {
-            if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
-            if (i >= n || b[i] != '"') { return bad; }
+            // what is most likely is asked first, here and below
+            Byte q = i < n ? b[i] : (Byte)0;
+            if (q != '"') { i = [Look blank:b from:i count:n]; if (i >= n || b[i] != '"') { return bad; } }
             UInteger quote = i; i += 1;
             if (@available(x86_64, tested)) { if (i < n) { i += [Look stop:b + i count:n - i]; } }
             else {
@@ -355,13 +356,13 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
                 }
                 i += 1;
             }
-            if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
-            if (i >= n || b[i] != ':') { return bad; }
-            i += 1; key = NO;
+            Byte m = i < n ? b[i] : (Byte)0;
+            if (m != ':') { i = [Look blank:b from:i count:n]; if (i >= n || b[i] != ':') { return bad; } }
+            i += 1;
         }
-        if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
-        if (i >= n) { return bad; }
-        Byte c = b[i]; if (level == 0) { start = i; marks = 0; }
+        Byte c = i < n ? b[i] : (Byte)0;
+        if (c <= 32) { i = [Look blank:b from:i count:n]; if (i >= n) { return bad; } c = b[i]; }
+        if (level == 0) { start = i; marks = 0; }
         if (c == '"') {
             i += 1;
             if (@available(x86_64, tested)) { if (i < n) { i += [Look stop:b + i count:n - i]; } }
@@ -392,9 +393,8 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         // what follows it: more, or the end of one or some of those it is in
         for (;;) {
             if (level == 0 && hit < many) { spans[hit] = marks << 62 | (UInt64)start << 32 | (UInt64)i; hit = many; }
-            if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
-            if (i >= n) { return bad; }
-            Byte d = b[i];
+            Byte d = i < n ? b[i] : (Byte)0;
+            if (d <= 32) { i = [Look blank:b from:i count:n]; if (i >= n) { return bad; } d = b[i]; }
             if (d == ',') { i += 1; key = (kinds & 1) != 0; break; }
             if (d != ((kinds & 1) != 0 ? '}' : ']')) { return bad; }
             if (level == 0) { return i; }
