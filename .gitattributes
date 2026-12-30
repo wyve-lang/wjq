@@ -1,2 +1,4 @@
 # GitHub shows Wyve as the Objective-C it is written like, and counts it as that
-*.wyv linguist-language=Objective-C linguist-detectable
+*.wyv linguist-language=Objective-C linguist-detectable=true
+# only what wjq is made of counts, not what tests it
+tests/** linguist-detectable=false
