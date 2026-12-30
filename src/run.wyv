@@ -105,6 +105,9 @@
                     if (d.c == '+') { return (Value){VNumber, 0, a.x + b.x}; }
                     if (d.c == '-') { return (Value){VNumber, 0, a.x - b.x}; }
                     if (d.c == '*') { return (Value){VNumber, 0, a.x * b.x}; }
+                    if (d.c == '/' && b.x != 0) { return (Value){VNumber, 0, a.x / b.x}; }
+                    // what fits in 32 bits needs no care about how doubles become whole numbers
+                    if (d.c == '%' && fabs(a.x) < 2147483647.0 && fabs(b.x) < 2147483647.0 && (int)b.x != 0) { return (Value){VNumber, 0, (double)((int)a.x % (int)b.x)}; }
                     if (d.c == '<' && a.x == a.x && a.x != b.x) { return (Value){a.x < b.x ? VTrue : VFalse, 0, 0}; }
                     if (d.c == '>' && a.x == a.x && b.x == b.x && a.x != b.x) { return (Value){a.x > b.x ? VTrue : VFalse, 0, 0}; }
                     if (d.c == 'e' && (a.len == 0 || b.len == 0)) { return (Value){a.x == b.x ? VTrue : VFalse, 0, 0}; }
@@ -837,6 +840,12 @@
     [self cutOut:from];
     return (Value){VString, n, at};
 }
+- (BOOL)is:(Value)a sameAs:(Value)b
+{
+    if (a.kind != b.kind) { return NO; }
+    if (a.kind == VNumber && (a.x != b.x || a.len == 0 || b.len == 0)) { return a.x == b.x; }
+    return [self compare:a to:b] == 0;
+}
 // Keys come as `[f]`, for what gives several; where each gives one, that one will do.
 - (Value)bare:(Value)keys
 {
@@ -891,27 +900,29 @@
             if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"%@ cannot be %@, as it is not an array", [self shown:v], f == NGroupBy ? @"grouped" : @"sorted"]]; }
             Value keys = f == NUnique ? v : [self bare:a]; Value sorted = null;
             if (f == NSortBy) { return [self sort:v by:keys]; }
-            @autoreleasepool {
-                MutableArray<int> *order = [self order:keys]; int start = 0;
-                for (int i = 0; i < v.len; i++) {
-                    BOOL same = i > 0 && [self compare:[self slot:keys at:order[i - 1]] to:[self slot:keys at:order[i]]] == 0;
-                    if (f == NGroupBy) {
-                        if (i > 0 && !same) {
-                            int p = (int)self.found.count;
-                            for (int j = start; j < i; j++) { [self.found addObject:self.cells[at + order[j]]]; }
-                            Value group = [self array:p]; [self.found addObject:group]; start = i;
-                        }
-                    } else if (!same) { [self.found addObject:self.cells[at + order[i]]]; }
-                }
-                if (f == NGroupBy && v.len > 0) { int p = (int)self.found.count; for (int j = start; j < v.len; j++) { [self.found addObject:self.cells[at + order[j]]]; } Value group = [self array:p]; [self.found addObject:group]; }
-                sorted = [self array:from];
+            int first = [self ordered:keys], start = 0;
+            for (int i = 0; i < v.len; i++) {
+                BOOL same = i > 0 && [self is:self.cells[(int)keys.x + self.places[first + i - 1]] sameAs:self.cells[(int)keys.x + self.places[first + i]]];
+                if (f == NGroupBy) {
+                    if (i > 0 && !same) {
+                        int p = (int)self.found.count;
+                        for (int j = start; j < i; j++) { [self.found addObject:self.cells[at + self.places[first + j]]]; }
+                        Value group = [self array:p]; [self.found addObject:group]; start = i;
+                    }
+                } else if (!same) { [self.found addObject:self.cells[at + self.places[first + i]]]; }
             }
+            if (f == NGroupBy && v.len > 0) { int p = (int)self.found.count; for (int j = start; j < v.len; j++) { [self.found addObject:self.cells[at + self.places[first + j]]]; } Value group = [self array:p]; [self.found addObject:group]; }
+            [self cutPlaces:first];
+            sorted = [self array:from];
             return sorted;
         }
         case NMin: case NMax: case NMinBy: case NMaxBy: {
             if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"%@ and %@ cannot be iterated over", [self shown:v], [self shown:f == NMin || f == NMax ? v : a]]]; }
             Value keys = f == NMin || f == NMax ? v : [self bare:a]; int best = 0;
-            for (int i = 1; i < v.len; i++) { int c = [self compare:[self slot:keys at:i] to:[self slot:keys at:best]]; if (f == NMin || f == NMinBy ? c < 0 : c >= 0) { best = i; } }
+            for (int i = 1; i < v.len; i++) {
+                Value p = self.cells[(int)keys.x + i], q = self.cells[(int)keys.x + best]; int c = 0;
+                if (p.kind == VNumber && q.kind == VNumber && (p.x < q.x || p.x > q.x)) { c = p.x < q.x ? -1 : 1; } else { c = [self compare:p to:q]; }
+                if (f == NMin || f == NMinBy ? c < 0 : c >= 0) { best = i; } }
             return v.len == 0 ? null : [self slot:v at:best];
         }
         case NReverse:

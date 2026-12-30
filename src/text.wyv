@@ -398,6 +398,29 @@
     [self.found addObject:(Value){VString, a.len - start, at + start}];
     return [self array:from];
 }
+// Whole numbers in their order without comparing any two: by eleven bits after eleven bits of how far each is above the least one.
+- (BOOL)spread:(Value)keys into:(MutableArray<int> *)order
+{
+    int n = keys.len, at = (int)keys.x; double low = self.cells[at].x, high = low;
+    for (int i = 0; i < n; i++) {
+        double x = self.cells[at + i].x;
+        if (!(fabs(x) < 4503599627370496.0) || floor(x) != x) { return NO; }
+        low = fmin(low, x); high = fmax(high, x);
+    }
+    Int64 span = (Int64)(high - low);
+    MutableArray<Int64> *x = [MutableArray arrayWithLength:(UInteger)n], *y = [MutableArray arrayWithLength:(UInteger)n];
+    MutableArray<int> *other = [MutableArray arrayWithLength:(UInteger)n], *ends = [MutableArray arrayWithLength:2048];
+    for (int i = 0; i < n; i++) { x[i] = (Int64)(self.cells[at + i].x - low); }
+    for (int shift = 0; shift < 55 && span >> shift > 0; shift += 11) {
+        for (int i = 0; i < 2048; i++) { ends[i] = 0; }
+        for (int i = 0; i < n; i++) { ends[(int)(x[i] >> shift & 2047)] += 1; }
+        int sum = 0;
+        for (int i = 0; i < 2048; i++) { int c = ends[i]; ends[i] = sum; sum += c; }
+        for (int i = 0; i < n; i++) { int d = (int)(x[i] >> shift & 2047), to = ends[d]; ends[d] = to + 1; y[to] = x[i]; other[to] = order[i]; }
+        for (int i = 0; i < n; i++) { x[i] = y[i]; order[i] = other[i]; }
+    }
+    return YES;
+}
 // The places of the keys in their order; equal ones stay as they are. Runs that are there already are merged.
 - (MutableArray<int> *)order:(Value)keys
 {
@@ -413,6 +436,7 @@
     }
     if (up) { return order; }
     if (down) { for (int i = 0; i < n; i++) { order[i] = n - 1 - i; } return order; }
+    if (plain && n > 64 && [self spread:keys into:order]) { return order; }
     if (plain) {
         // numbers go along with their places, so that nothing has to be looked up
         MutableArray<double> *x = [MutableArray arrayWithLength:(UInteger)n], *y = [MutableArray arrayWithLength:(UInteger)n];
@@ -451,13 +475,24 @@
     }
     return order;
 }
+// The same at the end of `places`: from where on. What it takes to find it is gone by then, and nothing large grows while it is there.
+- (int)ordered:(Value)keys
+{
+    int first = (int)self.places.count;
+    for (int i = 0; i < keys.len; i++) { [self.places addObject:i]; }
+    @autoreleasepool {
+        MutableArray<int> *order = [self order:keys];
+        for (int i = 0; i < keys.len; i++) { self.places[first + i] = order[i]; }
+    }
+    return first;
+}
+- (void)cutPlaces:(int)n { [self.places removeObjectsInRange:MakeRange((UInteger)n, self.places.count - (UInteger)n)]; }
 - (Value)sort:(Value)a by:(Value)keys
 {
     int from = (int)self.found.count, at = (int)a.x;
-    @autoreleasepool {
-        MutableArray<int> *order = [self order:keys];
-        for (int i in order) { [self.found addObject:self.cells[at + i]]; }
-    }
+    int first = [self ordered:keys];
+    for (int i = 0; i < keys.len; i++) { [self.found addObject:self.cells[at + self.places[first + i]]]; }
+    [self cutPlaces:first];
     return [self array:from];
 }
 @end

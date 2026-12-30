@@ -7,6 +7,7 @@
 @property MutableArray<Value> *cells;
 @property MutableArray<int> *slots;          // the indexes of large objects
 @property MutableArray<Value> *found;        // what `[f]` has collected so far
+@property MutableArray<int> *places;         // the orders that are being worked with, the innermost last
 @property MutableArray<Node> *nodes;
 @property MutableArray<int> *kids;
 @property MutableArray<Then> *thens;
@@ -103,12 +104,15 @@
 - (void)letter:(int)c;
 - (Value)split:(Value)a by:(Value)b;
 - (MutableArray<int> *)order:(Value)keys;
+- (int)ordered:(Value)keys;
+- (void)cutPlaces:(int)n;
 - (Value)sort:(Value)a by:(Value)keys;
 - (void)flush;
 - (Value)inOrder:(Value)v;
 - (void)indent:(int)n;
 - (int)hexAt:(int)i;
 - (BOOL)word:(String *)w;
+- (BOOL)spread:(Value)keys into:(MutableArray<int> *)order;
 @end
 
 @interface Machine (Parser)
@@ -181,6 +185,7 @@
 - (BOOL)holds:(Value)a all:(Value)b;
 - (int)seek:(Value)b in:(Value)a from:(int)start;
 - (Value)format:(int)f of:(Value)v;
+- (BOOL)is:(Value)a sameAs:(Value)b;
 - (Value)bare:(Value)keys;
 - (void)print:(Value)v;
 - (BOOL)load:(String *)filter;
