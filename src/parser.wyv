@@ -512,6 +512,24 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     return [self stop:[String stringWithFormat:@"%@ is not defined", full]];
 }
 // Which nodes always have one result. All are taken for such, and what is not is found until nothing changes.
+// What functions of the language can do without, once it is known what has one result.
+- (void)shorten
+{
+    for (int i = 0; i < (int)self.nodes.count; i++) {
+        Node d = self.nodes[i];
+        if (d.op == OPipe && self.nodes[d.a].op == OCollect) {
+            int b = d.b; while (self.nodes[b].op == OPipe) { b = self.nodes[b].a; }
+            if (self.nodes[b].op == ONative && (self.nodes[b].a == (int)NReverse || self.nodes[b].a == (int)NSort)) { self.nodes[b].d = 1; }
+        }
+        // `[.[] | [f]]` for `sort_by(f)` and the like: with one key each, the arrays around them say nothing
+        if (d.op == ONative && d.c > 0 && (d.a == (int)NGroupBy || d.a == (int)NSortBy || d.a == (int)NUniqueBy || d.a == (int)NMinBy || d.a == (int)NMaxBy)) {
+            Node all = self.nodes[self.kids[d.b]]; if (all.op != OCollect) { continue; }
+            Node each = self.nodes[all.a]; if (each.op != OPipe || self.nodes[each.b].op != OCollect) { continue; }
+            int key = self.nodes[each.b].a; if (self.nodes[key].one == 0) { continue; }
+            self.nodes[all.a].b = key; self.nodes[i].d = 2;
+        }
+    }
+}
 - (void)singles
 {
     BOOL changed = YES;

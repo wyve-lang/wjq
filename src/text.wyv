@@ -520,7 +520,9 @@
 - (Value)sort:(Value)a by:(Value)keys
 {
     int from = (int)self.found.count, at = (int)a.x, run = [self runOf:keys];
+    BOOL turns = self.mayTurn; self.mayTurn = NO;
     if (run > 0) { return a; }
+    if (run < 0 && turns && at == (int)keys.x) { [self turn:a]; return a; }
     if (run < 0) { for (int i = keys.len - 1; i >= 0; i--) { [self.found addObject:self.cells[at + i]]; } return [self array:from]; }
     int first = [self ordered:keys];
     for (int i = 0; i < keys.len; i++) { [self.found addObject:self.cells[at + self.places[first + i]]]; }

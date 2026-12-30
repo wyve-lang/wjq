@@ -46,7 +46,7 @@
     [self.cells addObject:(Value){0, 0, 0}];
     [self.cells addObject:(Value){n, n, 0}];
     int at = (int)self.cells.count;
-    for (int i = 0; i < n; i++) { [self.cells addObject:self.found[from + i]]; }
+    if (from == 0) { [self.cells addObjectsFromArray:self.found]; } else { for (int i = 0; i < n; i++) { [self.cells addObject:self.found[from + i]]; } }
     [self cutFound:from];
     return (Value){VArray, n, at};
 }

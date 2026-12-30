@@ -71,6 +71,8 @@
 @property int cellsKept;                     // where the filter's own values end: what comes after goes when an input is done with
 @property int slotsKept;
 @property int bytesKept;
+@property BOOL mayTurn;                      // a function gets an array that nothing else has seen
+@property BOOL bareKeys;                     // and its keys are not in arrays of their own
 @property int filled;                        // the object that each input fills, or -1
 @property int filledFrom;                    // where the input is that filled it
 @property int filledTo;
@@ -174,6 +176,7 @@
 - (int)pattern:(int)path into:(MutableArray<int> *)steps top:(int)top;
 - (void)push:(Value)name kind:(int)kind;
 - (void)singles;
+- (void)shorten;
 - (BOOL)isWrongKey:(int)n;
 - (int)formatOf:(Value)name;
 - (String *)plain:(Value)s;
@@ -212,6 +215,10 @@
 - (Value)arg:(int)n of:(Value)v env:(int)env;
 - (void)gather:(int)n of:(Value)v env:(int)env;
 - (Value)kept:(int)n of:(Value)v env:(int)env;
+- (void)turn:(Value)v;
+- (Value)counted:(int)n of:(Value)v env:(int)env;
+- (Value)lastOf:(int)n of:(Value)v env:(int)env;
+- (Value)group:(int)first from:(int)start to:(int)end of:(Value)v;
 - (void)cutWays:(int)n;
 - (void)leave:(int)kind node:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k i:(int)i;
 - (void)cannotIterate:(Value)v;
