@@ -72,9 +72,10 @@
     if (x < -DBL_MAX) { x = -DBL_MAX; }
     if (x == trunc(x) && fabs(x) < 1e17) {
         if (x == 0) { [self say:copysign(1.0, x) < 0 ? @"-0" : @"0"]; return; }
-        Int64 n = (Int64)x; Byte made[20] = {0}; int at = 20;
-        if (n < 0) { [self.out addObject:'-']; n = -n; }
-        while (n > 0) { at -= 1; made[at] = (Byte)(48 + n % 10); n /= 10; }
+        if (x < 0) { [self.out addObject:'-']; x = -x; }
+        Byte made[20] = {0}; int at = 20;
+        if (x < 4294967296.0) { UInt32 n = (UInt32)x; while (n > 0) { UInt32 rest = n / 10; at -= 1; made[at] = (Byte)(48 + (n - rest * 10)); n = rest; } }
+        else { UInt64 n = (UInt64)x; while (n > 0) { UInt64 rest = n / 10; at -= 1; made[at] = (Byte)(48 + (n - rest * 10)); n = rest; } }
         for (int i = at; i < 20; i++) { [self.out addObject:made[i]]; }
         return;
     }
@@ -254,6 +255,12 @@
 - (Value)readNumber
 {
     int start = self.inputAt, i = start, end = self.inputEnd, digits = 0, places = 0; BOOL minus = NO, simple = YES; Int64 n = 0;
+    // most often it is a few digits and nothing else
+    int stop = (int)[Look digits:self.bytes from:(UInteger)start count:(UInteger)end];
+    if (stop > start && stop - start <= 9 && stop < end && self.bytes[stop] != '.' && self.bytes[stop] != 'e' && self.bytes[stop] != 'E') {
+        int few = 0; for (int j = start; j < stop; j++) { few = few * 10 + ((int)self.bytes[j] - 48); }
+        self.inputAt = stop; return (Value){VNumber, 0, (double)few};
+    }
     if (i < end && self.bytes[i] == '-') { minus = YES; i += 1; }
     if (i < end && self.bytes[i] >= 'A') {
         self.inputAt = i;
@@ -284,11 +291,15 @@
         if (i >= end) { kept = (int)self.bytes.count; for (int j = start; j < i; j++) { [self.bytes addObject:self.bytes[j]]; } [self.bytes addObject:' ']; }
         return (Value){VNumber, kept + 1, minus ? -x : x};
     }
-    MutableString *s = [MutableString string];
-    for (int j = start; j < i; j++) { [s appendFormat:@"%c", self.bytes[j]]; }
+    double value = 0;
+    @autoreleasepool {
+        MutableString *s = [MutableString string];
+        for (int j = start; j < i; j++) { [s appendFormat:@"%c", self.bytes[j]]; }
+        value = [s doubleValue];
+    }
     int kept = start;
     if (i >= end) { kept = (int)self.bytes.count; for (int j = start; j < i; j++) { [self.bytes addObject:self.bytes[j]]; } [self.bytes addObject:' ']; }     // what is added behind it must not become a part of it
-    return (Value){VNumber, kept + 1, [s doubleValue]};
+    return (Value){VNumber, kept + 1, value};
 }
 - (BOOL)word:(String *)w
 {

@@ -120,7 +120,7 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     }
     return n + 1;
 }
-// No more digits than a `double` has, no zeros that would be left out, and nothing that would get an exponent.
+// No more digits than a `double` has, and nothing that would get an exponent or lose one. `1.50` keeps its zero.
 + (UInteger)exactNumber:(const Byte *)b from:(UInteger)i count:(UInteger)n
 {
     if (i < n && b[i] == '-') { i += 1; }
@@ -128,7 +128,7 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     if (whole == 0 || (whole > 1 && b[first] == '0')) { return n + 1; }
     if (i < n && b[i] == '.') {
         UInteger from = i + 1; i = [Look digits:b from:from count:n]; places = i - from;
-        if (places == 0 || b[i - 1] == '0' || (places > 4 && whole < 2)) { return n + 1; }
+        if (places == 0 || (places > 6 && whole == 1 && b[first] == '0')) { return n + 1; }
     }
     return whole + places > 15 || (i < n && (b[i] == 'e' || b[i] == 'E')) ? n + 1 : i;
 }
@@ -140,23 +140,23 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     if (c == '-' || (c >= '0' && c <= '9')) { return [Look exactNumber:b from:i count:n]; }
     if (c == 't' || c == 'f' || c == 'n') { return [Look value:b from:i count:n deep:deep]; }
     if (c != '[' && c != '{') { return n + 1; }
-    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']'; UInteger starts[24] = {0}, ends[24] = {0}; UInteger many = 0; UInt64 seen = 0;
+    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']'; UInt32 starts[64] = {0}, ends[64] = {0}; UInteger many = 0; UInt64 seen = 0;
     i += 1;
     if (i < n && b[i] == close) { return i + 1; }
     for (;;) {
         if (pairs) {
-            if (i >= n || b[i] != '"' || many == 24) { return n + 1; }
+            if (i >= n || b[i] != '"' || many == 64) { return n + 1; }
             UInteger from = i + 1; i = [Look exactString:b from:from count:n]; if (i >= n) { return n + 1; }
             // a key that comes twice is written once
             UInteger size = i - 1 - from; UInt64 bit = (UInt64)1 << ((size * 8 + (UInteger)b[from] + (UInteger)b[i - 2] * 3) & 63);
             if ((seen & bit) != 0) {
                 for (UInteger k = 0; k < many; k++) {
-                    if (ends[k] - starts[k] != size) { continue; }
-                    UInteger j = 0; while (j < size && b[starts[k] + j] == b[from + j]) { j += 1; }
+                    UInteger other = (UInteger)starts[k]; if ((UInteger)ends[k] - other != size) { continue; }
+                    UInteger j = 0; while (j < size && b[other + j] == b[from + j]) { j += 1; }
                     if (j == size) { return n + 1; }
                 }
             }
-            seen |= bit; starts[many] = from; ends[many] = i - 1; many += 1;
+            seen |= bit; starts[many] = (UInt32)from; ends[many] = (UInt32)(i - 1); many += 1;
             if (b[i] != ':') { return n + 1; }
             i += 1;
         }

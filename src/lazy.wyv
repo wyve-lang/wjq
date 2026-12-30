@@ -227,7 +227,7 @@
                 BOOL over = NO;
                 for (;;) {
                     [self skip]; int before = self.inputAt;
-                    if (before < self.inputEnd) { if (self.whole) { v = [self readAs:how]; } else { @autoreleasepool { v = [self readAs:how]; } } if (self.ended || (self.state == 0 && self.inputAt < self.inputEnd)) { break; } }
+                    if (before < self.inputEnd) { if (self.whole || how == 1) { v = [self readAs:how]; } else { @autoreleasepool { v = [self readAs:how]; } } if (self.ended || (self.state == 0 && self.inputAt < self.inputEnd)) { break; } }
                     else if (self.ended) { over = YES; break; }
                     // it may go on in the next piece. One that is longer than a piece is read in one go.
                     self.state = 0; self.inputAt = before; [self cutFound:0]; [self forget]; BOOL large = before == self.inputStart && before < self.inputEnd;

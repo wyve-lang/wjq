@@ -878,8 +878,13 @@
     }
     if (a.kind == VArray && b.kind == VArray) {
         for (int i = 0; i < b.len; i++) {
-            BOOL there = NO; Value x = [self slot:b at:i];
-            for (int j = 0; j < a.len && !there; j++) { Value y = [self slot:a at:j]; if (y.kind == x.kind || (y.kind <= VTrue && x.kind <= VTrue && y.kind == x.kind)) { there = [self does:y contain:x]; } }
+            BOOL there = NO; Value x = self.cells[(int)b.x + i]; int first = (int)a.x;
+            // most of them are of another type, or numbers
+            if (x.kind == VNumber && x.len == 0) {
+                for (int j = 0; j < a.len && !there; j++) { Value y = self.cells[first + j]; if (y.kind == VNumber) { there = y.len == 0 ? y.x == x.x : [self compareFlat:y to:x] == 0; } }
+            } else {
+                for (int j = 0; j < a.len && !there; j++) { Value y = self.cells[first + j]; if (y.kind == x.kind) { there = x.kind <= VTrue || (x.kind == VArray && x.len == 0) || [self does:y contain:x]; } }
+            }
             if (!there) { return NO; }
         }
         return YES;
