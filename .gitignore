@@ -1,0 +1,4 @@
+/wjq
+*.ll
+*.o
+__pycache__/

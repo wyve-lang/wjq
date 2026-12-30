@@ -1,0 +1,74 @@
+{a:(1,2),b:(3,4)}
+[(1,2)+(10,20)]
+[range(0,1;3,4)]
+[pow(2,3;1,2)]
+{("a","b"):(1,2)}
+"\(1,2)-\(3,4)"
+[(true,false) and (true,false)]
+1e17,1e18,1.5e300,1e-7,0.00001,123456789012,3.0,-0
+[1,2,3]|.[1:]=[9]
+[.[]?]
+try error("x") catch .
+{"a":1}|has("a")
+[1,[2]]|tojson
+"a,b"|split(",")
+[3,1,2]|sort
+[limit(3;repeat(1))]
+first(range(10;0;-3))
+[1,null,2]|map(values)
+"é"|length,utf8bytelength
+[1,2,3]|(.[]|select(.>=2)) |= empty
+{} | .a.b.c = 1
+[1,2]|.[5]
+{"a":[1,2]}|[paths]
+[.[]?]|add
+"\u00e9\t\u0001"
+reduce range(5) as $x (0; empty)
+[foreach range(5) as $x (0; .+$x; [$x,.])]
+label $f | 1, break $f, 2
+[1,2]|@csv,@json
+. as [$a,{b:$c}] | $a
+1 as $x | 2 as $y | [$x,$y,$__loc__]
+[1,2,3]|IN(.[];2)
+def f(x): x*2; f(1,2)
+def f($a;$b): $a+$b; f(1,2;10,20)
+[.[]?] | length
+isempty(empty)
+[1,2,3] | any(.>2)
+[[1,2],[3]]|flatten
+"abc"|test("b")
+if . then 1 end
+[1,2]|join("-")
+{"b":1,"a":2}|keys,to_entries
+[1,2,3]-[2]
+"x"*3
+10%3,-10%3,5/2
+{"a":{"b":1}}*{"a":{"c":2}}
+[3,1]|min,max
+[{"a":1},{"a":2}]|map(.a)|add
+{"a":1}|del(.a)
+[1,2,3]|del(.[0,2])
+"abc"|explode|implode
+[1,2,3]|.[1:]
+. // 3
+(false,1) // 2
+empty // 2
+-(1+2)
+"abc"|.[1:2]
+[1,2]|tostring
+"12"|tonumber
+{"a":1,"b":2}|with_entries(.value+=1)
+[1,2]|.[0] += 5
+{(1|tostring):2}
+{"a":3}|{a}
+3 as $a|{$a}
+{"a b":1}|."a b"
+..
+[..]
+[[1,2]]|.[0][1]
+{"a":1}|.a?
+1|.a?
+try (1|.a) catch .
+[1,2]|first,last
+nan<1,([nan]|sort)
+infinite,-infinite,nan
