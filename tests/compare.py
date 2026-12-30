@@ -9,6 +9,7 @@ def run(b,c):
         return p.returncode,p.stdout,p.stderr[:200]
     except subprocess.TimeoutExpired: return "timeout",b"",b""
 def one(c): return c,run("jq",c),run("./wjq",c)
+subprocess.run(["./wjq","-n","1"],capture_output=True)      # macOS looks through a new program when it first starts
 bad=0
 with ThreadPoolExecutor(4) as e:
     for c,a,b in e.map(one,cs):
