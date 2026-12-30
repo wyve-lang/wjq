@@ -7,7 +7,7 @@
 @property MutableArray<Byte> *bytes;
 @property MutableArray<Value> *cells;
 @property MutableArray<int> *slots;          // the indexes of large objects
-@property MutableArray<Value> *found;        // what `[f]` has collected so far
+@property MutableArray<Held> *found;        // what `[f]` has collected so far
 @property MutableArray<int> *places;         // the orders that are being worked with, the innermost last
 @property MutableArray<Node> *nodes;
 @property MutableArray<int> *kids;
@@ -114,6 +114,8 @@
 - (void)cutOut:(int)n;
 - (void)cutScopes:(int)n;
 - (int)room:(int)n;
+- (void)find:(Value)v;
+- (Value)foundAt:(int)i;
 - (Value)array:(int)from;
 - (Value)append:(Value)a item:(Value)v;
 - (Value)slot:(Value)a at:(int)i;

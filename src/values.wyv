@@ -41,6 +41,8 @@
     return at;
 }
 // An array of what lies in `found` from `from` on.
+- (void)find:(Value)v { [self.found addObject:(Held){v.kind, v.len, v.x}]; }
+- (Value)foundAt:(int)i { Held h = self.found[i]; return (Value){h.kind, h.len, h.x}; }
 - (Value)array:(int)from
 {
     int n = (int)self.found.count - from;
@@ -50,9 +52,9 @@
     int at = (int)self.cells.count;
     // by way of a piece: where one array is read while another of the same kind grows, neither may grow where it is
     int whole = n < 8 ? 0 : n;
-    for (int i = 0; i < whole; i += 64) { Value piece[64]; int many = MIN(64, n - i); for (int j = 0; j < many; j++) { piece[j] = self.found[from + i + j]; } [self.cells addObjectsFromArray:piece]; }
+    for (int i = 0; i < whole; i += 64) { Value piece[64]; int many = MIN(64, n - i); for (int j = 0; j < many; j++) { piece[j] = [self foundAt:from + i + j]; } [self.cells addObjectsFromArray:piece]; }
     if (whole > 0) { [self.cells removeObjectsInRange:MakeRange((UInteger)(at + n), self.cells.count - (UInteger)(at + n))]; }
-    for (int i = whole; i < n; i++) { [self.cells addObject:self.found[from + i]]; }
+    for (int i = whole; i < n; i++) { [self.cells addObject:[self foundAt:from + i]]; }
     [self cutFound:from];
     return (Value){VArray, n, at};
 }
@@ -426,7 +428,7 @@
                 for (int i = 0; i < a.len; i++) {
                     Value v = self.cells[(int)a.x + i]; BOOL there = NO;
                     for (int j = 0; j < b.len && !there; j++) { there = [self compare:v to:self.cells[(int)b.x + j]] == 0; }
-                    if (!there) { [self.found addObject:v]; }
+                    if (!there) { [self find:v]; }
                 }
                 return [self array:from];
             }
@@ -452,9 +454,9 @@
 - (Value)keys:(Value)v sorted:(BOOL)sorted
 {
     int from = (int)self.found.count;
-    if (v.kind == VArray) { for (int i = 0; i < v.len; i++) { [self.found addObject:[self number:i]]; } return [self array:from]; }
+    if (v.kind == VArray) { for (int i = 0; i < v.len; i++) { [self find:[self number:i]]; } return [self array:from]; }
     if (v.kind != VObject) { return [self fail:[String stringWithFormat:@"%@ has no keys", [self shown:v]]]; }
-    for (int i = 0; i < v.len; i++) { [self.found addObject:self.cells[(int)v.x + 2 * i]]; }
+    for (int i = 0; i < v.len; i++) { [self find:self.cells[(int)v.x + 2 * i]]; }
     Value keys = [self array:from];
     return sorted ? [self sort:keys by:keys] : keys;
 }

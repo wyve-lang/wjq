@@ -110,13 +110,13 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
         case 35: return [self truth:fabs(x) >= 2.2250738585072014e-308 && fabs(x) <= DBL_MAX];
         case 36: {
             int e[1] = {0}; double m = x == 0 || x != x || fabs(x) > DBL_MAX ? x : [C frexp:x into:e count:1];
-            int from = (int)self.found.count; [self.found addObject:[self number:m]]; [self.found addObject:[self number:e[0]]]; return [self array:from];
+            int from = (int)self.found.count; [self find:[self number:m]]; [self find:[self number:e[0]]]; return [self array:from];
         }
         case 37: {
-            int from = (int)self.found.count; [self.found addObject:[self number:fabs(x) > DBL_MAX ? copysign(0.0, x) : x - trunc(x)]]; [self.found addObject:[self number:trunc(x)]]; return [self array:from];
+            int from = (int)self.found.count; [self find:[self number:fabs(x) > DBL_MAX ? copysign(0.0, x) : x - trunc(x)]]; [self find:[self number:trunc(x)]]; return [self array:from];
         }
         case 38: {
-            int from = (int)self.found.count; [self.found addObject:[self number:[C lgamma:x]]]; [self.found addObject:[self number:x < 0 && fmod(floor(x), 2) != 0 ? -1 : 1]]; return [self array:from];
+            int from = (int)self.found.count; [self find:[self number:[C lgamma:x]]]; [self find:[self number:x < 0 && fmod(floor(x), 2) != 0 ? -1 : 1]]; return [self array:from];
         }
         case 39: y = [C log:x]; break;
         default: y = [C exp:x]; break;
@@ -188,14 +188,14 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
             if (there) { o = [self put:[self number:[self lettersFrom:p to:q]] key:length in:o]; o = [self put:x key:string in:o]; }
             else { o = [self put:x key:string in:o]; o = [self put:[self number:0] key:length in:o]; }
             o = [self put:called key:name in:o];
-            [self.found addObject:o];
+            [self find:o];
         }
         Value groups = [self array:inner], o = [self object:4];
         o = [self put:[self number:letters] key:offset in:o];
         o = [self put:[self number:[self lettersFrom:a to:b]] key:length in:o];
         o = [self put:(Value){VString, b - a, a} key:string in:o];
         o = [self put:groups key:captures in:o];
-        [self.found addObject:o];
+        [self find:o];
         if (!all) { break; }
         from = (b > a ? b : b + 1) - begin;
     }
@@ -212,7 +212,7 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
 {
     Int64 days = [Machine daysTo:y month:m + 1 day:d]; int from = (int)self.found.count;
     double all[] = {(double)y, (double)m, (double)d, (double)h, (double)i, s, (double)(((days + 4) % 7 + 7) % 7), (double)(days - [Machine daysTo:y month:1 day:1])};
-    for (double x in all) { [self.found addObject:[self number:x]]; }
+    for (double x in all) { [self find:[self number:x]]; }
     return [self array:from];
 }
 - (Value)timeFrom:(double)seconds

@@ -396,7 +396,7 @@
         if (self.bytes[at - 1] == ']') { self.inputAt = at; self.cells[was + 1] = (Value){n, n, 0}; return (Value){VArray, n, was + 2}; }
     }
     if (n > 0) {
-        for (int i = 0; i < n; i++) { [self.found addObject:self.cells[was + 2 + i]]; }
+        for (int i = 0; i < n; i++) { [self find:self.cells[was + 2 + i]]; }
         [self.cells removeObjectsInRange:MakeRange((UInteger)was, (UInteger)n + 2)]; self.inputAt = at;
     }
     return (Value){VNone, 0, 0};
@@ -426,13 +426,13 @@
             if (!pairs) {
                 Int64 few = [Look element:self.bytes from:(UInteger)self.inputAt count:(UInteger)self.inputEnd];
                 if (few >= 0) {
-                    [self.found addObject:(Value){VNumber, few < 256 ? 1 : 0, (double)(few >> 8)}]; int after = self.inputAt + (int)(few & 255);
+                    [self find:(Value){VNumber, few < 256 ? 1 : 0, (double)(few >> 8)}]; int after = self.inputAt + (int)(few & 255);
                     self.inputAt = after + 1; if (self.bytes[after] == ']') { break; } continue;
                 }
             }
             Value v = [self read:deep + 1];
             if (self.state != 0) { return v; }
-            if (pairs) { o = [self put:v key:key in:o]; } else { [self.found addObject:v]; }
+            if (pairs) { o = [self put:v key:key in:o]; } else { [self find:v]; }
             [self skip];
             Byte d = self.inputAt < self.inputEnd ? self.bytes[self.inputAt] : ' ';
             self.inputAt += 1;
@@ -517,7 +517,7 @@
         while (i < a.len) {
             int n = 1;
             while (i + n < a.len && ((int)self.bytes[at + i + n] & 0xC0) == 0x80) { n += 1; }
-            [self.found addObject:(Value){VString, n, at + i}]; i += n;
+            [self find:(Value){VString, n, at + i}]; i += n;
         }
         return [self array:from];
     }
@@ -525,9 +525,9 @@
     while (i + b.len <= a.len) {
         BOOL here = self.bytes[at + i] == first;
         for (int j = 1; here && j < b.len; j++) { here = self.bytes[at + i + j] == self.bytes[by + j]; }
-        if (here) { [self.found addObject:(Value){VString, i - start, at + start}]; i += b.len; start = i; } else { i += 1; }
+        if (here) { [self find:(Value){VString, i - start, at + start}]; i += b.len; start = i; } else { i += 1; }
     }
-    [self.found addObject:(Value){VString, a.len - start, at + start}];
+    [self find:(Value){VString, a.len - start, at + start}];
     return [self array:from];
 }
 // Whole numbers in their order without comparing any two: by eleven bits after eleven bits of how far each is above the least one.
@@ -673,7 +673,7 @@
     BOOL turns = self.mayTurn; self.mayTurn = NO;
     if (run > 0) { return a; }
     if (run < 0 && turns && at == (int)keys.x) { [self turn:a]; return a; }
-    if (run < 0) { for (int i = keys.len - 1; i >= 0; i--) { [self.found addObject:self.cells[at + i]]; } return [self array:from]; }
+    if (run < 0) { for (int i = keys.len - 1; i >= 0; i--) { [self find:self.cells[at + i]]; } return [self array:from]; }
     int first = [self ordered:keys];
     Value sorted = [self group:first from:0 to:keys.len of:a];
     [self cutPlaces:first];

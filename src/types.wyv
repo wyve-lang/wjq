@@ -3,6 +3,8 @@
 // array or an object that is at its newest state is appended to in place, as older ones know how long they are.
 typedef enum : int { VNull, VFalse, VTrue, VNumber, VString, VArray, VObject, VNone, VLost } Kind;
 typedef struct { int kind; int len; double x; } Value;
+// The same, for those that are gathered: arrays of one type lie in one place, and each that grows would have to go around the others there
+typedef struct { Kind kind; int len; double x; } Held;
 
 typedef enum : int { OIdentity, OConst, OField, OIterate, OSlice, OPipe, OComma, ONegate, OBinary, OAnd, OOr, OAlternative, OIf, OTry, OReduce, OForeach,
     OCollect, OObject, OBind, OClosure, OVariable, OCall, ONative, OLabel, OBreak, ORecurse, OUpdate, OLimit, OLast, OPath, ORange, OEmpty, OInputs } Op;

@@ -59,7 +59,7 @@
 - (void)gather:(int)n of:(Value)v env:(int)env
 {
     Node d = self.nodes[n];
-    if (d.one != 0) { Value x = [self arg:n of:v env:env]; [self.found addObject:x]; return; }
+    if (d.one != 0) { Value x = [self arg:n of:v env:env]; [self find:x]; return; }
     if (d.op == OComma) { [self gather:d.a of:v env:env]; if (self.state == 0) { [self gather:d.b of:v env:env]; } return; }
     if (d.op == OForeach) {
         Value now = [self arg:d.b of:v env:env]; if (self.state != 0) { return; }
@@ -71,7 +71,7 @@
             Value x = !counts ? self.cells[at + (int)q * step] : q == 0 ? [Machine zero] : (Value){VNumber, 0, q};
             int with = [self push:(Env){x, -1, 0, env}];
             now = [self arg:d.c of:now env:with]; if (self.state != 0) { return; }
-            if (d.d < 0) { [self.found addObject:now]; } else { [self gather:d.d of:now env:with]; if (self.state != 0) { return; } }
+            if (d.d < 0) { [self find:now]; } else { [self gather:d.d of:now env:with]; if (self.state != 0) { return; } }
             self.envsUsed = envs;
         }
         return;
@@ -85,7 +85,7 @@
         for (int i = 0; i < a.len; i++) {
             Value x = self.cells[at + i * step];
             if (piped) { x = [self kept:d.b of:x env:env]; if (self.state != 0) { return; } if (x.kind == VNone) { continue; } }
-            [self.found addObject:x];
+            [self find:x];
         }
         return;
     }
@@ -100,11 +100,11 @@
         for (double q = from; by > 0 ? q < to : q > to; q += by) {
             Value x = q == from ? start : (Value){VNumber, 0, q};
             if (piped) { x = [self kept:d.b of:x env:env]; if (self.state != 0) { return; } if (x.kind == VNone) { continue; } }
-            [self.found addObject:x];
+            [self find:x];
         }
         return;
     }
-    Value x = [self one:n of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self.found addObject:x]; }
+    Value x = [self one:n of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self find:x]; }
 }
 // One turn of a loop: what it pushes is gone afterwards.
 - (Value)kept:(int)n of:(Value)v env:(int)env
@@ -220,7 +220,7 @@
     for (double q = from; by > 0 ? q < to : q > to; q += by) {
         Value x = q == from ? start : (Value){VNumber, 0, q};
         if (f >= 0) { x = [self kept:f of:x env:env]; if (self.state != 0) { [self cutFound:first]; return none; } }
-        [self.found addObject:x];
+        [self find:x];
     }
     return [self array:first];
 }
@@ -623,7 +623,7 @@
             Then t = self.thens[k];
             switch (t.kind) {
                 case KPrint: [self print:v]; mode = MBack; break;
-                case KCollect: [self.found addObject:v]; mode = MBack; break;
+                case KCollect: [self find:v]; mode = MBack; break;
                 case KPipe:
                     mode = MEval; env = t.env; k = t.next;
                     if (t.i == 1) { Node d = self.nodes[t.node]; n = [Machine isTrue:v] ? d.b : d.c; v = t.v; p = t.p; } else { n = t.node; }
@@ -860,8 +860,8 @@
     for (int i = 0; i < v.len; i++) {
         Value x = [self follow:self.cells[pairs ? at + 2 * i + 1 : at + i] with:u];
         if (self.state != 0) { [self cutFound:from]; return x; }
-        if (pairs) { [self.found addObject:self.cells[at + 2 * i]]; }
-        [self.found addObject:x];
+        if (pairs) { [self find:self.cells[at + 2 * i]]; }
+        [self find:x];
     }
     if (!pairs) { return [self array:from]; }
     Value all = [self array:from];
@@ -941,12 +941,12 @@
         for (int j = 0; j < v.len; j++) {
             Value name = self.cells[at + 2 * j]; BOOL there = NO;
             for (int i = 0; i < keys.len && !there; i++) { there = [self same:[self slot:keys at:i] as:name]; }
-            if (!there) { [self.found addObject:name]; [self.found addObject:self.cells[at + 2 * j + 1]]; }
+            if (!there) { [self find:name]; [self find:self.cells[at + 2 * j + 1]]; }
         }
         int left = ((int)self.found.count - from) / 2;
         if (left == v.len || left == 0) { [self cutFound:from]; return left == 0 ? (Value){VObject, 0, 0} : v; }
         Value o = [self object:left];
-        for (int j = 0; j < left; j++) { Value name = self.found[from + 2 * j], x = self.found[from + 2 * j + 1]; o = [self put:x key:name in:o]; }
+        for (int j = 0; j < left; j++) { Value name = [self foundAt:from + 2 * j], x = [self foundAt:from + 2 * j + 1]; o = [self put:x key:name in:o]; }
         [self cutFound:from]; return o;
     }
     if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"Cannot delete fields from %@", [Machine nameOf:v.kind]]]; }
@@ -964,12 +964,12 @@
         for (int j = (int)p; j < (int)q; j++) { out[j] = 1; }
     }
     from = (int)self.found.count;
-    for (int j = 0; j < v.len; j++) { if (out[j] == 0) { [self.found addObject:self.cells[at + j]]; } }
+    for (int j = 0; j < v.len; j++) { if (out[j] == 0) { [self find:self.cells[at + j]]; } }
     return [self array:from];
 }
 - (Value)flat:(Value)v deep:(double)deep into:(int)from
 {
-    for (int i = 0; i < v.len; i++) { Value x = [self slot:v at:i]; if (x.kind == VArray && deep > 0) { [self flat:x deep:deep - 1 into:from]; } else { [self.found addObject:x]; } }
+    for (int i = 0; i < v.len; i++) { Value x = [self slot:v at:i]; if (x.kind == VArray && deep > 0) { [self flat:x deep:deep - 1 into:from]; } else { [self find:x]; } }
     return v;
 }
 // Is something in it that more than 10000 arrays and objects are around?
@@ -1082,7 +1082,7 @@
 {
     int at = (int)keys.x, from = (int)self.found.count;
     for (int i = 0; i < keys.len; i++) { Value x = self.cells[at + i]; if (x.kind != VArray || x.len != 1) { return keys; } }
-    for (int i = 0; i < keys.len; i++) { Value x = self.cells[at + i]; [self.found addObject:self.cells[(int)x.x]]; }
+    for (int i = 0; i < keys.len; i++) { Value x = self.cells[at + i]; [self find:self.cells[(int)x.x]]; }
     return [self array:from];
 }
 - (Value)native:(int)f of:(Value)v with:(Value)a and:(Value)b
@@ -1135,11 +1135,11 @@
                 BOOL same = i > 0 && [self is:self.cells[(int)keys.x + self.places[first + i - 1]] sameAs:self.cells[(int)keys.x + self.places[first + i]]];
                 if (f == NGroupBy) {
                     if (i > 0 && !same) {
-                        Value group = [self group:first from:start to:i of:v]; [self.found addObject:group]; start = i;
+                        Value group = [self group:first from:start to:i of:v]; [self find:group]; start = i;
                     }
-                } else if (!same) { [self.found addObject:self.cells[at + self.places[first + i]]]; }
+                } else if (!same) { [self find:self.cells[at + self.places[first + i]]]; }
             }
-            if (f == NGroupBy && v.len > 0) { Value group = [self group:first from:start to:v.len of:v]; [self.found addObject:group]; }
+            if (f == NGroupBy && v.len > 0) { Value group = [self group:first from:start to:v.len of:v]; [self find:group]; }
             [self cutPlaces:first];
             sorted = [self array:from];
             return sorted;
@@ -1167,7 +1167,7 @@
             if (v.kind == VString) { Value n = [self native:NLength of:v with:null and:null]; return [self get:[self number:n.x - 1] of:v]; }
             if (v.kind == VNumber) { return [self get:[self number:fabs(v.x) - 1] of:v]; }
             if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"Cannot reverse %@", [self shown:v]]]; }
-            for (int i = v.len - 1; i >= 0; i--) { [self.found addObject:self.cells[at + i]]; }
+            for (int i = v.len - 1; i >= 0; i--) { [self find:self.cells[at + i]]; }
             return [self array:from];
         case NHas:
             if (v.kind == VObject && a.kind == VString) { return [self truth:v.len > 0 && [self find:a in:v] >= 0]; }
@@ -1178,7 +1178,7 @@
             if (self.cells.count > 20000 && [self isDeep:v] && [self isDeep:a]) { return [self fail:@"Containment check too deep"]; }
             return [self truth:[self does:v contain:a]];
         case NFlatten: case NFlattenAll:
-            if (v.kind == VObject) { for (int i = 0; i < v.len; i++) { [self.found addObject:self.cells[at + 2 * i + 1]]; } v = [self array:from]; }
+            if (v.kind == VObject) { for (int i = 0; i < v.len; i++) { [self find:self.cells[at + 2 * i + 1]]; } v = [self array:from]; }
             if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
             if (f == NFlatten && a.x < 0) { return [self fail:@"flatten depth must not be negative"]; }
             [self flat:v deep:f == NFlatten ? a.x : 1e9 into:from]; return [self array:from];
@@ -1247,7 +1247,7 @@
             if (v.kind != VObject && v.kind != VArray) { return [self fail:[String stringWithFormat:@"%@ has no keys", [self shown:v]]]; }
             BOOL listed = v.kind == VArray;
             Value key = [self text:@"key"], value = [self text:@"value"];
-            for (int i = 0; i < v.len; i++) { int to = [self room:4]; Value name = {VNumber, 0, i}, x = self.cells[listed ? at + i : at + 2 * i + 1]; if (!listed) { name = self.cells[at + 2 * i]; } self.cells[to] = key; self.cells[to + 1] = name; self.cells[to + 2] = value; self.cells[to + 3] = x; self.cells[to - 1].len = 4; [self.found addObject:(Value){VObject, 2, to}]; }
+            for (int i = 0; i < v.len; i++) { int to = [self room:4]; Value name = {VNumber, 0, i}, x = self.cells[listed ? at + i : at + 2 * i + 1]; if (!listed) { name = self.cells[at + 2 * i]; } self.cells[to] = key; self.cells[to + 1] = name; self.cells[to + 2] = value; self.cells[to + 3] = x; self.cells[to - 1].len = 4; [self find:(Value){VObject, 2, to}]; }
             return [self array:from];
         }
         case NFromEntries: {
@@ -1291,12 +1291,12 @@
             if (v.kind == VString && a.kind == VString) {
                 if (a.len == 0) { return null; }
                 int i = 0, letters = 0, seen = 0;
-                while (YES) { i = [self seek:a in:v from:i]; if (i < 0) { break; } while (seen < i) { if (((int)self.bytes[at + seen] & 0xC0) != 0x80) { letters += 1; } seen += 1; } [self.found addObject:[self number:letters]]; i += 1; }
+                while (YES) { i = [self seek:a in:v from:i]; if (i < 0) { break; } while (seen < i) { if (((int)self.bytes[at + seen] & 0xC0) != 0x80) { letters += 1; } seen += 1; } [self find:[self number:letters]]; i += 1; }
                 return [self array:from];
             }
             if (v.kind != VArray) { return [self get:a of:v]; }
-            if (a.kind == VArray) { for (int i = 0; a.len > 0 && i + a.len <= v.len; i++) { BOOL here = YES; for (int j = 0; here && j < a.len; j++) { here = [self compare:self.cells[at + i + j] to:[self slot:a at:j]] == 0; } if (here) { [self.found addObject:[self number:i]]; } } return [self array:from]; }
-            for (int i = 0; i < v.len; i++) { if ([self compare:self.cells[at + i] to:a] == 0) { [self.found addObject:[self number:i]]; } }
+            if (a.kind == VArray) { for (int i = 0; a.len > 0 && i + a.len <= v.len; i++) { BOOL here = YES; for (int j = 0; here && j < a.len; j++) { here = [self compare:self.cells[at + i + j] to:[self slot:a at:j]] == 0; } if (here) { [self find:[self number:i]]; } } return [self array:from]; }
+            for (int i = 0; i < v.len; i++) { if ([self compare:self.cells[at + i] to:a] == 0) { [self find:[self number:i]]; } }
             return [self array:from];
         case NInput: [self skip]; return self.inputAt >= self.inputEnd ? [self fail:@"break"] : [self read:0];
         case NTranspose: {
@@ -1309,8 +1309,8 @@
             }
             for (int j = 0; (double)j < most; j++) {
                 int p = (int)self.found.count;
-                for (int i = 0; i < v.len; i++) { Value x = [self get:[self number:j] of:self.cells[at + i * step]]; if (self.state != 0) { [self cutFound:from]; return null; } [self.found addObject:x]; }
-                Value row = [self array:p]; [self.found addObject:row];
+                for (int i = 0; i < v.len; i++) { Value x = [self get:[self number:j] of:self.cells[at + i * step]]; if (self.state != 0) { [self cutFound:from]; return null; } [self find:x]; }
+                Value row = [self array:p]; [self find:row];
             }
             return [self array:from];
         }
