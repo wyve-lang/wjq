@@ -8,6 +8,7 @@
 @symbol("open") + (int)open:(String *)path flags:(int)flags;
 @symbol("read") @bounds(buffer: count) + (Int64)file:(int)file read:(Byte *)buffer count:(UInteger)count;
 @symbol("close") + (int)close:(int)file;
+@symbol("lseek") + (Int64)file:(int)file to:(Int64)place from:(int)from;
 @end
 
 // Many filters look at a few fields of each input. What else is in it only has to be JSON, and is passed over.
@@ -130,19 +131,21 @@
             if (self.nextFile >= (int)files.count) { self.ended = YES; break; }
             self.file = [POSIX open:files[self.nextFile] flags:0]; self.nextFile += 1;
             if (self.file < 0) { return NO; }
-            [self.fileAt addObject:(int)self.bytes.count]; [self.linesBefore addObject:self.allLines];
+            // most programs never ask for a line. A pipe can be read only once, so there they are counted right away
+            if (!self.counted && ([files[self.nextFile - 1] hasPrefix:@"/dev/"] || [POSIX file:self.file to:0 from:1] != 0)) { self.inputEnd = (int)self.bytes.count; [self count]; }
+            [self.fileAt addObject:(int)self.bytes.count]; [self.linesBefore addObject:self.allLines]; self.fileRead = 0;
         }
         Int64 n = [POSIX file:self.file read:buffer count:65536];
         if (n < 0) { return NO; }
         if (n == 0) { if (self.file > 0) { [POSIX close:self.file]; } self.file = -1; continue; }
         // what is behind `n` counts for nothing
         if (n < 65536) { for (int i = (int)n; i < 65536; i++) { buffer[i] = 0; } }
-        int lines = 0; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; }
+        if (self.counted) { int lines = 0; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } self.allLines += lines; }
+        self.fileRead += n;
         if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; }
         else {
             UInteger was = self.bytes.count + (UInteger)n; [self.bytes addObjectsFromArray:buffer]; [self.bytes removeObjectsInRange:MakeRange(was, (UInteger)(65536 - n))];
         }
-        self.allLines += lines;
         got += (int)n;
     }
     self.inputEnd = (int)self.bytes.count; self.bytesKept = self.inputEnd;
@@ -154,9 +157,34 @@
     for (int i = from; i < to; i++) { n += b[i] == '\n' ? 1 : 0; }
     return n;
 }
+// Of the first `most` bytes of a file
++ (int)linesOf:(String *)path upTo:(Int64)most
+{
+    int file = [POSIX open:path flags:0], lines = 0; if (file < 0) { return 0; }
+    while (most > 0) {
+        Byte buffer[65536]; Int64 n = [POSIX file:file read:buffer count:65536];
+        if (n <= 0) { break; }
+        int many = (int)MIN(n, most); for (int i = 0; i < many; i++) { lines += buffer[i] == '\n' ? 1 : 0; }
+        most -= n;
+    }
+    [POSIX close:file];
+    return lines;
+}
+// From here on lines are counted. Those of what was read so far are counted now, from the files.
+- (void)count
+{
+    if (self.counted) { return; }
+    self.counted = YES; int all = 0, files = (int)self.fileAt.count;
+    for (int k = 0; k < files; k++) {
+        self.linesBefore[k] = all;
+        all += [Machine linesOf:self.fileNames[k] upTo:k == files - 1 ? self.fileRead : 9223372036854775807];
+    }
+    self.allLines = all; self.goneLines = all - [Machine lines:self.bytes from:self.inputStart to:self.inputEnd];
+}
 // How many lines of its file jq has read when it has the input that was read last: up to the end of the line that it ends in.
 - (int)line
 {
+    [self count];
     int at = self.byLine && self.inputAt > self.inputStart ? self.inputAt - 1 : self.inputAt;
     if (self.linesAt > at) { return self.lines; }
     while (self.filesPassed < (int)self.fileAt.count && (self.fileAt[self.filesPassed] < at || self.filesPassed == 0)) {
@@ -181,9 +209,9 @@
 {
     int from = self.inputAt, n = self.inputEnd - from, to = self.inputStart;
     if (from == to) { return; }
-    int lines = self.allLines - [Machine lines:self.bytes from:from to:self.inputEnd], last = from;
+    int lines = self.counted ? self.allLines - [Machine lines:self.bytes from:from to:self.inputEnd] : 0, last = from;
     while (last > to && self.bytes[last - 1] != '\n') { last -= 1; }
-    int column = lines > self.goneLines ? 0 : self.goneColumns;
+    int column = last > to ? 0 : self.goneColumns;
     for (int i = last; i < from; i++) { if (((int)self.bytes[i] & 0xC0) != 0x80) { column += 1; } }
     self.goneLines = lines; self.goneColumns = column;
     for (int i = 0; i < n; i++) { self.bytes[to + i] = self.bytes[from + i]; }

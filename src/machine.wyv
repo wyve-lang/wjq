@@ -36,7 +36,9 @@
 @property int inputStart;
 @property int linesAt;                       // up to where the lines of the file were counted, and how many there were
 @property int lines;
-@property int allLines;                      // of all that was read
+@property int allLines;                      // of all that was read, if `counted`
+@property BOOL counted;                      // else nobody has asked for a line yet, and all files can be read once more
+@property Int64 fileRead;                    // how many bytes of the last file
 @property MutableArray<int> *linesBefore;    // how many there were when each file began
 @property BOOL whole;                        // an input is so large that all is read at once: what is made on the way is not cleared up in between
 @property BOOL stopped;                      // nothing more is to be read
@@ -316,6 +318,8 @@
 - (void)fillable;
 - (int)stream:(int)env then:(int)print;
 + (int)lines:(Array<Byte> *)b from:(int)from to:(int)to;
++ (int)linesOf:(String *)path upTo:(Int64)most;
+- (void)count;
 - (int)line;
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;

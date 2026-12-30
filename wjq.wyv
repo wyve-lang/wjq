@@ -102,7 +102,7 @@ int main(int argc, const char *argv[])
         BOOL pieces = !null && !slurp && !rawInput, more = NO;
         for (Node d in m.nodes) { if (d.op == OInputs || (d.op == ONative && d.a == (int)NInput)) { pieces = NO; more = YES; } }
         m.inputStart = start; m.inputAt = start; m.file = files.count == 0 ? 0 : -1; m.ended = null && files.count == 0 && !more;
-        m.fileNames = files; m.byLine = rawInput && !slurp; m.linesAt = start; if (files.count == 0 && !m.ended) { [m.fileAt addObject:start]; [m.linesBefore addObject:0]; }
+        m.fileNames = files; m.byLine = rawInput && !slurp; m.linesAt = start; m.counted = files.count == 0; if (files.count == 0 && !m.ended) { [m.fileAt addObject:start]; [m.linesBefore addObject:0]; }
         if (![m fill:pieces ? 262144 : 2147483647 from:files]) { [m complain:@"wjq: error: Could not read the input\n"]; return 2; }
         m.inputAt = start; m.inputEnd = (int)m.bytes.count;
         if (m.inputEnd - start >= 3 && m.bytes[start] == 0xEF && m.bytes[start + 1] == 0xBB && m.bytes[start + 2] == 0xBF) { m.inputAt += 3; }

@@ -430,6 +430,7 @@
 // What jq says about JSON that cannot be read, or nothing: it goes through the text once more, the way jq does.
 - (String *)whatIsWrongFrom:(int)from to:(int)to
 {
+    if (from == self.inputStart) { [self count]; }
     MutableArray<int> *open = [MutableArray array];                  // 1: an array, 2: an object, 3: a key; 4 and 5: an array and an object with something in it
     int next = 0, line = 1 + (from == self.inputStart ? self.goneLines : 0), column = from == self.inputStart ? self.goneColumns : 0, word = -1; BOOL inString = NO, escaped = NO; String *wrong = @"";      // next: 1 for a value, 2 for a string
     int start = 0;
