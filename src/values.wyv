@@ -25,6 +25,7 @@
     if (self.cells.count != (UInteger)self.cellsKept) { [self.cells removeObjectsInRange:MakeRange((UInteger)self.cellsKept, self.cells.count - (UInteger)self.cellsKept)]; }
     if (self.slots.count != (UInteger)self.slotsKept) { [self.slots removeObjectsInRange:MakeRange((UInteger)self.slotsKept, self.slots.count - (UInteger)self.slotsKept)]; }
     if (self.bytes.count != (UInteger)self.bytesKept) { [self.bytes removeObjectsInRange:MakeRange((UInteger)self.bytesKept, self.bytes.count - (UInteger)self.bytesKept)]; }
+    self.direct = -1;
     // what is remembered of texts that may be gone
     self.pattern = (Value){VNone, 0, 0}; self.patternFlags = (Value){VNone, 0, 0}; self.plainFrom = 0; self.plainTo = 0; self.longAt = -1; self.surroundings = (Value){VNull, 0, 0};
 }
@@ -58,6 +59,34 @@
     [self cutFound:from];
     return (Value){VArray, n, at};
 }
+// For what `[f]` collects. As long as nothing else is put into `cells` meanwhile, its items go right to where the array will be.
+// If something is, those that are there move to `found`, and the rest follows them.
+- (void)begin:(int)then
+{
+    if (self.direct >= 0 && self.direct < then) { return; }
+    [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){0, 0, 0}];
+    self.direct = then; self.directAt = (int)self.cells.count; self.directEnd = self.directAt;
+}
+- (void)collect:(Value)v then:(int)then
+{
+    if (then != self.direct) { [self find:v]; }
+    else if ((int)self.cells.count == self.directEnd) { [self.cells addObject:v]; self.directEnd += 1; }
+    else { [self spill:v]; }
+}
+- (void)spill:(Value)v
+{
+    for (int i = self.directAt; i < self.directEnd; i++) { [self find:self.cells[i]]; }
+    self.direct = -1; [self find:v];
+}
+- (Value)collected:(int)then from:(int)from
+{
+    if (self.direct != then) { return [self array:from]; }
+    int at = self.directAt, n = self.directEnd - at; self.direct = -1;
+    if (n == 0) { if ((int)self.cells.count == at) { [self.cells removeLastObject]; [self.cells removeLastObject]; } return (Value){VArray, 0, 0}; }
+    self.cells[at - 1] = (Value){n, n, 0};
+    return (Value){VArray, n, at};
+}
+- (void)drop:(int)then from:(int)from { if (self.direct == then) { self.direct = -1; } [self cutFound:from]; }
 - (Value)append:(Value)a item:(Value)v
 {
     int at = (int)a.x;

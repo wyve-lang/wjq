@@ -7,6 +7,10 @@
 @property MutableArray<Byte> *bytes;
 @property MutableArray<Value> *cells;
 @property MutableArray<int> *slots;          // the indexes of large objects
+// The array that is laid out in `cells` while it is collected: which `KCollect` it belongs to, or -1, and from where to where its items are
+@property int direct;
+@property int directAt;
+@property int directEnd;
 @property MutableArray<Held> *found;        // what `[f]` has collected so far
 @property MutableArray<int> *places;         // the orders that are being worked with, the innermost last
 @property MutableArray<Node> *nodes;
@@ -28,6 +32,7 @@
 @property int state;                         // 0: all is well, 1: an error, in `wrong`, 2: on the way out to `target`, 4: a filter after `|=` gave nothing, 5: the end, with `code`
 @property int target;
 @property Value wrong;
+@property BOOL beyond;                       // the error came from what is done at a path, and not from the way there
 @property BOOL compact;
 @property BOOL raw;
 @property BOOL joined;
@@ -140,6 +145,11 @@
 - (Value)merge:(Value)a with:(Value)b;
 - (Value)binary:(int)op of:(Value)a and:(Value)b;
 - (Value)keys:(Value)v sorted:(BOOL)sorted;
+- (void)begin:(int)then;
+- (void)collect:(Value)v then:(int)then;
+- (void)spill:(Value)v;
+- (Value)collected:(int)then from:(int)from;
+- (void)drop:(int)then from:(int)from;
 - (int)compareInside:(Value)a to:(Value)b;
 @end
 
@@ -248,7 +258,7 @@
 - (void)cutUpds:(int)n;
 - (Value)step:(Value)p key:(Value)key;
 - (Value)arg:(int)n of:(Value)v env:(int)env;
-- (void)gather:(int)n of:(Value)v env:(int)env;
+- (void)gather:(int)n of:(Value)v env:(int)env then:(int)then;
 - (Value)kept:(int)n of:(Value)v env:(int)env;
 - (void)turn:(Value)v;
 - (Value)counted:(int)n of:(Value)v env:(int)env;

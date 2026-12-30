@@ -16,10 +16,10 @@
 // All results of `n`, as an array.
 - (Value)all:(int)n of:(Value)v env:(int)env
 {
-    int from = (int)self.found.count, t = [self then:(Then){.kind = KCollect}];
+    int from = (int)self.found.count, t = [self then:(Then){.kind = KCollect}]; [self begin:t];
     int r = [self eval:n of:v at:(Value){VNone, 0, 0} env:env then:t]; self.thensUsed = t;
-    if (r != 0) { [self cutFound:from]; return (Value){VNone, 0, 0}; }
-    return [self array:from];
+    if (r != 0) { [self drop:t from:from]; return (Value){VNone, 0, 0}; }
+    return [self collected:t from:from];
 }
 - (int)strayed:(Value)v with:(Value)key
 {
@@ -55,12 +55,12 @@
     if (d.op == OVariable) { return self.envs[d.a == 0 ? env : d.a == 1 ? self.envs[env].up : [self up:env by:d.a]].v; }
     return [self one:n of:v env:env];
 }
-// Adds each result of `n`, which is `flat`, to `found`.
-- (void)gather:(int)n of:(Value)v env:(int)env
+// Adds each result of `n`, which is `flat`, to the array that `then` collects.
+- (void)gather:(int)n of:(Value)v env:(int)env then:(int)then
 {
     Node d = self.nodes[n];
-    if (d.one != 0) { Value x = [self arg:n of:v env:env]; [self find:x]; return; }
-    if (d.op == OComma) { [self gather:d.a of:v env:env]; if (self.state == 0) { [self gather:d.b of:v env:env]; } return; }
+    if (d.one != 0) { Value x = [self arg:n of:v env:env]; [self collect:x then:then]; return; }
+    if (d.op == OComma) { [self gather:d.a of:v env:env then:then]; if (self.state == 0) { [self gather:d.b of:v env:env then:then]; } return; }
     if (d.op == OForeach) {
         Value now = [self arg:d.b of:v env:env]; if (self.state != 0) { return; }
         Node s = self.nodes[d.a]; BOOL counts = s.op == ORange; Value a = [self arg:counts ? self.kids[s.b] : s.a of:v env:env]; if (self.state != 0) { return; }
@@ -71,7 +71,7 @@
             Value x = !counts ? self.cells[at + (int)q * step] : q == 0 ? [Machine zero] : (Value){VNumber, 0, q};
             int with = [self push:(Env){x, -1, 0, env}];
             now = [self arg:d.c of:now env:with]; if (self.state != 0) { return; }
-            if (d.d < 0) { [self find:now]; } else { [self gather:d.d of:now env:with]; if (self.state != 0) { return; } }
+            if (d.d < 0) { [self collect:now then:then]; } else { [self gather:d.d of:now env:with then:then]; if (self.state != 0) { return; } }
             self.envsUsed = envs;
         }
         return;
@@ -85,7 +85,7 @@
         for (int i = 0; i < a.len; i++) {
             Value x = self.cells[at + i * step];
             if (piped) { x = [self kept:d.b of:x env:env]; if (self.state != 0) { return; } if (x.kind == VNone) { continue; } }
-            [self find:x];
+            [self collect:x then:then];
         }
         return;
     }
@@ -100,11 +100,11 @@
         for (double q = from; by > 0 ? q < to : q > to; q += by) {
             Value x = q == from ? start : (Value){VNumber, 0, q};
             if (piped) { x = [self kept:d.b of:x env:env]; if (self.state != 0) { return; } if (x.kind == VNone) { continue; } }
-            [self find:x];
+            [self collect:x then:then];
         }
         return;
     }
-    Value x = [self one:n of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self find:x]; }
+    Value x = [self one:n of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self collect:x then:then]; }
 }
 // One turn of a loop: what it pushes is gone afterwards.
 - (Value)kept:(int)n of:(Value)v env:(int)env
@@ -352,12 +352,16 @@
             case OCollect: {
                 int from = (int)self.found.count; Node w = self.nodes[d.a];
                 if (w.one != 0) { Value x = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } int at = [self room:1]; self.cells[at] = x; self.cells[at - 1].len = 1; return (Value){VArray, 1, at}; }
-                if (w.flat != 0 && (w.op == ORange || w.op == OIterate || (w.op == OPipe && self.nodes[w.b].one != 0))) { return [self counted:d.a of:v env:env]; }
-                if (w.flat != 0) { [self gather:d.a of:v env:env]; if (self.state != 0) { [self cutFound:from]; return none; } return [self array:from]; }
-                int t = [self then:(Then){.kind = KCollect}];
+                if (w.flat != 0 && (w.op == ORange || w.op == OIterate || (w.op == OPipe && self.nodes[w.b].one != 0 && (self.nodes[w.a].op == ORange || self.nodes[w.a].op == OIterate)))) { return [self counted:d.a of:v env:env]; }
+                int t = [self then:(Then){.kind = KCollect}]; [self begin:t];
+                if (w.flat != 0) {
+                    [self gather:d.a of:v env:env then:t]; self.thensUsed = t;
+                    if (self.state != 0) { [self drop:t from:from]; return none; }
+                    return [self collected:t from:from];
+                }
                 int r = [self eval:d.a of:v at:none env:env then:t]; self.thensUsed = t;
-                if (r != 0) { [self cutFound:from]; return none; }
-                return [self array:from];
+                if (r != 0) { [self drop:t from:from]; return none; }
+                return [self collected:t from:from];
             }
             case OObject: {
                 if (d.c == 0) { return (Value){VObject, 0, 0}; }
@@ -623,7 +627,7 @@
             Then t = self.thens[k];
             switch (t.kind) {
                 case KPrint: [self print:v]; mode = MBack; break;
-                case KCollect: [self find:v]; mode = MBack; break;
+                case KCollect: [self collect:v then:k]; mode = MBack; break;
                 case KPipe:
                     mode = MEval; env = t.env; k = t.next;
                     if (t.i == 1) { Node d = self.nodes[t.node]; n = [Machine isTrue:v] ? d.b : d.c; v = t.v; p = t.p; } else { n = t.node; }
@@ -795,8 +799,13 @@
             }
             case OTry: {
                 if (d.b >= 0) { break; }
+                // only the last step may lead to many places: else some are done before the way to another goes wrong
+                Node w = self.nodes[d.a]; if (w.op != OField && w.op != OSlice && w.op != OIterate) { break; }
+                while (w.op == OField || w.op == OSlice || w.op == OIterate) { w = self.nodes[w.a]; if (w.op == OIterate) { break; } }
+                if (w.op != OIdentity) { break; }
+                self.beyond = NO;
                 Value r = [self update:d.a of:v env:env with:u];
-                if (self.state == 1) { self.state = 0; return v; }
+                if (self.state == 1 && !self.beyond) { self.state = 0; return v; }
                 return r;
             }
             case OField: case OSlice: case OIterate: {
@@ -895,6 +904,7 @@
         case 6: r = [self each:v with:u.next]; break;
         default: r = [self at:u.v of:v with:u.next]; break;
     }
+    if (self.state == 1 && (u.kind == 0 || u.kind == 2)) { self.beyond = YES; }
     self.envsUsed = envs;
     return r;
 }
