@@ -408,11 +408,32 @@
     for (int i = 0; i < n; i++) { order[i] = i; if (self.cells[at + i].kind != VNumber) { plain = NO; } }
     for (int i = 1; i < n && (up || down); i++) {
         Value p = self.cells[at + i - 1], q = self.cells[at + i];
-        int c = plain ? (p.x < q.x ? -1 : p.x > q.x ? 1 : p.x == q.x ? 0 : -1) : [self compare:p to:q];
+        int c = plain ? (p.x < q.x ? -1 : p.x > q.x ? 1 : p.x == q.x ? 0 : p.x != p.x ? -1 : 1) : [self compare:p to:q];
         if (c > 0) { up = NO; } else { down = NO; }
     }
     if (up) { return order; }
     if (down) { for (int i = 0; i < n; i++) { order[i] = n - 1 - i; } return order; }
+    if (plain) {
+        // numbers go along with their places, so that nothing has to be looked up
+        MutableArray<double> *x = [MutableArray arrayWithLength:(UInteger)n], *y = [MutableArray arrayWithLength:(UInteger)n];
+        for (int i = 0; i < n; i++) { x[i] = self.cells[at + i].x; }
+        for (int width = 1; width < n; width *= 2) {
+            for (int lo = 0; lo < n; lo += 2 * width) {
+                int mid = MIN(lo + width, n), hi = MIN(lo + 2 * width, n), i = lo, j = mid, k = lo;
+                if (mid < hi && x[mid - 1] <= x[mid]) { i = hi; for (int q = lo; q < hi; q++) { y[q] = x[q]; other[q] = order[q]; } j = hi; k = hi; }
+                while (i < mid && j < hi) {
+                    double p = x[i], q = x[j];
+                    if (p <= q || p != p) { y[k] = p; other[k] = order[i]; i += 1; } else { y[k] = q; other[k] = order[j]; j += 1; }
+                    k += 1;
+                }
+                while (i < mid) { y[k] = x[i]; other[k] = order[i]; i += 1; k += 1; }
+                while (j < hi) { y[k] = x[j]; other[k] = order[j]; j += 1; k += 1; }
+            }
+            for (int i = 0; i < n; i++) { x[i] = y[i]; order[i] = other[i]; }
+            if (width > 536870912) { break; }
+        }
+        return order;
+    }
     for (int width = 1; width < n; width *= 2) {
         for (int lo = 0; lo < n; lo += 2 * width) {
             int mid = MIN(lo + width, n), hi = MIN(lo + 2 * width, n), i = lo, j = mid;

@@ -72,3 +72,9 @@ try (1|.a) catch .
 [1,2]|first,last
 nan<1,([nan]|sort)
 infinite,-infinite,nan
+[nan,2,nan,1]|sort,unique,group_by(.),min,max
+[[1],[nan],[0]]|sort
+[1,nan]|(.[0]<.[1]),(.[1]<.[0]),(.[0]>.[1]),(.[0]>=.[1]),(.[0]<=.[1])
+[3,1,2,3,1,0,-5,2.5]|sort,group_by(.),unique
+[range(1000)|(.*7919)%1000]|sort==[range(1000)]
+[range(3000)|{k:((.*7919)%13),i:.}]|group_by(.k)|map(map(.i)|.==sort)|all
