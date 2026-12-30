@@ -1,3 +1,5 @@
+#import "types.wyv"
+
 // Goes over JSON without making anything of it. All of these take the place to begin at and give the place after what they
 // passed, or more than `n` where it is not plainly JSON: then `read:` goes over it again and says what is wrong.
 @interface Look
