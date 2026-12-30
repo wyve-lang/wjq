@@ -1,5 +1,6 @@
-"""race.py [-r N] [-o names] NAME=PROGRAM…: the 38 filters; CPU time of the median round in ms; `!` a wrong answer. Short ones run many times"""
-import sys,json,os,subprocess,hashlib,math,statistics as st,time,resource,signal
+"""race.py [-r N] [-o names] NAME=PROGRAM…: the 38 filters; CPU time of the median round in ms; `!` a wrong answer. Short ones run many times.
+Who runs next to whom made up to 10 % for the same program: the order is another one each round, and the first run of each is not counted"""
+import random,sys,json,os,subprocess,hashlib,math,statistics as st,time,resource,signal
 R=3; only=set(); P={}; a=sys.argv[1:]; H=os.path.dirname(os.path.abspath(__file__))
 while a:
     x=a.pop(0)
@@ -20,8 +21,10 @@ print(f"{'':16}"+"".join(f"{k:>10}" for k in P)+"   memory MB",flush=True); G={k
 for n,args,inp,want in C:
     if only and n not in only: continue
     t={k:[] for k in P}; ok={k:True for k in P}; mem={k:0 for k in P}
+    for k in P: _,o,_=once(P[k],args,inp,want); ok[k]&=o
     for r in range(R):
-        for k in (list(P) if r%2==0 else list(P)[::-1]):
+        order=list(P); random.Random(f"{n} {r}").shuffle(order)
+        for k in order:
             if t[k] and t[k][-1]>4000: continue
             s=0
             for i in range(many.get(n,1)): x,o,m=once(P[k],args,inp,want); s+=x; ok[k]&=o; mem[k]=max(mem[k],m)
