@@ -151,6 +151,8 @@
 - (BOOL)writeFlat:(Value)v;
 - (void)piece:(Array<Byte> *)piece many:(UInteger)k;
 - (Value)json:(Value)v;
+- (void)add:(Array<Byte> *)piece many:(UInteger)k;
+- (void)again:(int)at count:(int)n;
 - (void)skip;
 - (Value)read:(int)deep;
 - (String *)whatIsWrongFrom:(int)from to:(int)to;
@@ -226,6 +228,7 @@
 - (int)then:(Then)t;
 - (int)push:(Env)e;
 - (int)up:(int)env by:(int)n;
+- (Value)valuesOf:(Value)v;
 - (Value)native:(int)f of:(Value)v with:(Value)a and:(Value)b;
 - (Value)update:(int)n of:(Value)v env:(int)env with:(int)u;
 - (Value)follow:(Value)v with:(int)u;

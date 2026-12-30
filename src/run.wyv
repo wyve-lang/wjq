@@ -7,6 +7,12 @@
 // path to `v`, if one is asked for, else VNone. What is pushed on `envs` and `thens` is gone when `eval` returns.
 
 @implementation Machine (Running)
+- (Value)valuesOf:(Value)v
+{
+    int at = (int)v.x, to = [self room:v.len];
+    for (int i = 0; i < v.len; i++) { self.cells[to + i] = self.cells[at + 2 * i + 1]; }
+    self.cells[to - 1].len = v.len; return (Value){VArray, v.len, to};
+}
 // All results of `n`, as an array.
 - (Value)all:(int)n of:(Value)v env:(int)env
 {
@@ -55,6 +61,21 @@
     Node d = self.nodes[n];
     if (d.one != 0) { Value x = [self arg:n of:v env:env]; [self.found addObject:x]; return; }
     if (d.op == OComma) { [self gather:d.a of:v env:env]; if (self.state == 0) { [self gather:d.b of:v env:env]; } return; }
+    if (d.op == OForeach) {
+        Value now = [self arg:d.b of:v env:env]; if (self.state != 0) { return; }
+        Node s = self.nodes[d.a]; BOOL counts = s.op == ORange; Value a = [self arg:counts ? self.kids[s.b] : s.a of:v env:env]; if (self.state != 0) { return; }
+        if (counts && a.kind != VNumber) { [self fail:@"Range bounds must be numeric"]; return; }
+        if (!counts && a.kind != VArray && a.kind != VObject) { [self cannotIterate:a]; return; }
+        int envs = self.envsUsed, step = a.kind == VObject ? 2 : 1, at = (int)a.x + step - 1; double many = counts ? a.x : (double)a.len;
+        for (double q = 0; q < many; q += 1) {
+            Value x = !counts ? self.cells[at + (int)q * step] : q == 0 ? [Machine zero] : (Value){VNumber, 0, q};
+            int with = [self push:(Env){x, -1, 0, env}];
+            now = [self arg:d.c of:now env:with]; if (self.state != 0) { return; }
+            if (d.d < 0) { [self.found addObject:now]; } else { [self gather:d.d of:now env:with]; if (self.state != 0) { return; } }
+            self.envsUsed = envs;
+        }
+        return;
+    }
     Node s = d; BOOL piped = NO;
     if (d.op == OPipe && self.nodes[d.a].most == 0) { s = self.nodes[d.a]; piped = YES; }
     if (s.op == OIterate) {
@@ -1183,21 +1204,29 @@
             return (Value){VString, (int)self.bytes.count - p, p};
         }
         case NJoin: {
-            if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
+            if (v.kind == VObject && v.len > 0) { return [self native:f of:[self valuesOf:v] with:a and:b]; }
+            if (v.kind != VArray && v.kind != VObject) { return [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
             if (v.len == 0) { return [self text:@""]; }
-            if (a.kind != VString && a.kind != VNull) {
-                Value first = self.cells[at];
+            Value first = self.cells[at];
+            // what is between them is asked for only where there are two
+            if (a.kind != VString && a.kind != VNull && (v.len > 1 || first.kind == VArray || first.kind == VObject)) {
                 return [self plus:first.kind == VNull ? (Value){VString, 0, 0} : first.kind == VString ? first : [self json:first] and:a];
             }
             MutableArray<Value> *parts = [MutableArray array];
             for (int i = 0; i < v.len; i++) { Value x = self.cells[at + i]; if (x.kind == VArray || x.kind == VObject) {
                 Value sum = (Value){VString, 0, 0}; for (UInteger j = 0; j < parts.count; j++) { sum = [self plus:sum and:parts[j]]; sum = [self plus:sum and:a]; } return [self plus:i == 0 ? (Value){VString, 0, 0} : sum and:x]; } [parts addObject:x.kind == VNull ? (Value){VString, 0, 0} : x.kind == VString ? x : [self json:x]]; }
-            int p = (int)self.bytes.count;
+            int p = (int)self.bytes.count; Byte piece[64]; UInteger k = 0;
             for (UInteger i = 0; i < parts.count; i++) {
-                if (i > 0) { for (int j = 0; j < a.len; j++) { [self.bytes addObject:self.bytes[(int)a.x + j]]; } }
-                Value x = parts[i];
-                for (int j = 0; j < x.len; j++) { [self.bytes addObject:self.bytes[(int)x.x + j]]; }
+                Value x = parts[i]; UInteger all = self.bytes.count, more = i > 0 ? (UInteger)a.len : 0;
+                if (more + (UInteger)x.len > 64) {
+                    [self add:piece many:k]; k = 0;
+                    if (more > 0) { [self again:(int)a.x count:a.len]; } [self again:(int)x.x count:x.len]; continue;
+                }
+                if (k + more + (UInteger)x.len > 64) { [self add:piece many:k]; k = 0; all = self.bytes.count; }
+                if (more > 0) { [Look copy:self.bytes from:(UInteger)a.x many:more count:all to:piece at:k room:64]; k += more; }
+                [Look copy:self.bytes from:(UInteger)x.x many:(UInteger)x.len count:all to:piece at:k room:64]; k += (UInteger)x.len;
             }
+            [self add:piece many:k];
             return (Value){VString, (int)self.bytes.count - p, p};
         }
         case NSplit: return v.kind == VString && a.kind == VString ? [self split:v by:a] : [self fail:@"split input and separator must be strings"];
@@ -1216,12 +1245,18 @@
             return [self array:from];
         }
         case NFromEntries: {
-            if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
+            if (v.kind == VObject && v.len > 0) { return [self native:f of:[self valuesOf:v] with:a and:b]; }
+            if (v.kind != VArray && v.kind != VObject) { return [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
             Value o = v.len > 0 ? [self object:v.len] : (Value){VObject, 0, 0};
             Value names[4] = {[self text:@"key"], [self text:@"Key"], [self text:@"name"], [self text:@"Name"]};
             Value values[2] = {[self text:@"value"], [self text:@"Value"]};
             for (int i = 0; i < v.len; i++) {
                 Value e = self.cells[at + i], key = null, x = null;
+                if (e.kind == VObject && e.len == 2) {
+                    // most often it is `{key, value}`, and these are the very texts of the one before
+                    int c = (int)e.x; Value first = self.cells[c], second = self.cells[c + 2], name = self.cells[c + 1];
+                    if (name.kind == VString && [self same:first as:names[0]] && [self same:second as:values[0]]) { names[0] = first; values[0] = second; o = [self put:self.cells[c + 3] key:name in:o]; continue; }
+                }
                 for (int j = 0; j < 4 && key.kind <= VFalse && self.state == 0; j++) { key = [self get:names[j] of:e]; }
                 if (self.state == 0) { x = [self get:values[e.kind == VObject && e.len > 0 && [self find:values[0] in:e] >= 0 ? 0 : 1] of:e]; }
                 if (self.state != 0) { return null; }

@@ -67,9 +67,7 @@
 - (Value)slot:(Value)a at:(int)i { return self.cells[(int)a.x + i]; }
 - (UInteger)hash:(Value)key
 {
-    UInteger h = 2166136261; int at = (int)key.x;
-    for (int i = 0; i < key.len; i++) { h = ((h ^ (UInteger)self.bytes[at + i]) * 16777619) & 0xffffffff; }
-    return h ^ (h >> 15);
+    return [Look hash:self.bytes from:(UInteger)key.x many:(UInteger)key.len count:self.bytes.count];
 }
 - (BOOL)same:(Value)a as:(Value)b
 {
@@ -348,8 +346,8 @@
         if (b.len == 0) { return a; }
         if (a.len == 0) { return b; }
         int at = (int)a.x, from = (int)b.x;
-        if (at + a.len != (int)self.bytes.count) { at = (int)self.bytes.count; for (int i = 0; i < a.len; i++) { [self.bytes addObject:self.bytes[(int)a.x + i]]; } }
-        for (int i = 0; i < b.len; i++) { [self.bytes addObject:self.bytes[from + i]]; }
+        if (at + a.len != (int)self.bytes.count) { at = (int)self.bytes.count; [self again:(int)a.x count:a.len]; }
+        [self again:from count:b.len];
         return (Value){VString, a.len + b.len, at};
     }
     if (a.kind == VArray && b.kind == VArray) {

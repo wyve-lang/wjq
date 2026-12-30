@@ -170,7 +170,7 @@
 - (BOOL)writeFlat:(Value)v
 {
     BOOL pairs = v.kind == VObject; int at = (int)v.x, n = pairs ? 2 * v.len : v.len;
-    if (n == 0 || n > 64) { return NO; }
+    if (n == 0) { return NO; }
     for (int i = pairs ? 1 : 0; i < n; i += pairs ? 2 : 1) { int kind = self.cells[at + i].kind; if (kind == VArray || kind == VObject) { return NO; } }
     Byte piece[64]; UInteger k = 1; piece[0] = pairs ? '{' : '[';
     for (int i = 0; i < n; i++) {
@@ -227,12 +227,36 @@
     }
 }
 - (void)indent:(int)n { for (int j = 0; j < (self.tabs ? n : n * self.unit); j++) { [self.out addObject:self.tabs ? '\t' : ' ']; } }
+// The first `k` of the 64, behind all other bytes
+- (void)add:(Array<Byte> *)piece many:(UInteger)k
+{
+    UInteger was = self.bytes.count; [self.bytes addObjectsFromArray:piece];
+    if (k < piece.count) { [self.bytes removeObjectsInRange:MakeRange(was + k, piece.count - k)]; }
+}
+// The same `n` bytes as from `at` on, once more behind all others
+- (void)again:(int)at count:(int)n
+{
+    if (n < 4) { for (int i = 0; i < n; i++) { [self.bytes addObject:self.bytes[at + i]]; } return; }
+    while (n > 0) {
+        Byte piece[64]; int k = MIN(n, 64);
+        [Look copy:self.bytes from:(UInteger)at many:(UInteger)k count:self.bytes.count to:piece room:64];
+        [self add:piece many:(UInteger)k]; at += k; n -= k;
+    }
+}
 - (Value)json:(Value)v
 {
+    if ((v.kind == VNumber && v.len == 0 && v.x > 0 && v.x < 4294967296.0 && (double)(UInt32)v.x == v.x) || (v.kind == VString && v.len <= 62 && !self.ascii)) {
+        Byte piece[64]; int place = (int)self.bytes.count;
+        UInteger k = v.kind == VNumber ? [Look spell:(UInt32)v.x to:piece at:0 room:64] : [Look quote:self.bytes from:(UInteger)[Machine place:v] many:(UInteger)v.len count:self.bytes.count to:piece at:0 room:64];
+        if (k > 0) { [self add:piece many:k]; return (Value){VString, (int)k, place}; }
+    }
     int from = (int)self.out.count, at = (int)self.bytes.count;
     [self write:v indent:-1];
     int n = (int)self.out.count - from;
-    for (int i = 0; i < n; i++) { [self.bytes addObject:self.out[from + i]]; }
+    for (int i = 0; i < n; i += 64) {
+        Byte piece[64]; int k = MIN(64, n - i);
+        [Look copy:self.out from:(UInteger)(from + i) many:(UInteger)k count:self.out.count to:piece room:64]; [self add:piece many:(UInteger)k];
+    }
     [self cutOut:from];
     return (Value){VString, n, at};
 }
@@ -378,6 +402,13 @@
                 self.inputAt += 1;
             }
             if (self.state != 0) { return key; }
+            if (!pairs) {
+                Int64 few = [Look element:self.bytes from:(UInteger)self.inputAt count:(UInteger)self.inputEnd];
+                if (few >= 0) {
+                    [self.found addObject:(Value){VNumber, few < 256 ? 1 : 0, (double)(few >> 8)}]; int after = self.inputAt + (int)(few & 255);
+                    self.inputAt = after + 1; if (self.bytes[after] == ']') { break; } continue;
+                }
+            }
             Value v = [self read:deep + 1];
             if (self.state != 0) { return v; }
             if (pairs) { o = [self put:v key:key in:o]; } else { [self.found addObject:v]; }

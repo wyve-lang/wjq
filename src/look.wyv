@@ -30,6 +30,13 @@
 // Puts each of `from` into `to` by eleven of its bits, and those that have the same ones there one behind the other as they came
 @bounds(from: n, to: n, next: size)
 + (void)deal:(const UInt64 *)from count:(UInteger)n by:(UInteger)shift to:(UInt64 *)to next:(int *)next size:(UInteger)size;
+@bounds(b: n, to: room)
++ (void)copy:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n to:(Byte *)to at:(UInteger)at room:(UInteger)room;
+// Up to nine digits with a `,` or `]` right behind them: the number, and in its last 8 bits how many they are. -1 if it is anything else.
+@bounds(b: n)
++ (Int64)element:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInteger)hash:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n;
 // What up to nine digits say
 @bounds(b: n)
 + (int)few:(const Byte *)b from:(UInteger)i to:(UInteger)end count:(UInteger)n;
@@ -108,6 +115,23 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     for (UInteger i = 0; i < n; i++) { next[(UInteger)(from[i] >> (UInt64)shift & 2047)] += 1; }
     int sum = 0; for (UInteger i = 0; i < size; i++) { int c = next[i]; next[i] = sum; sum += c; }
     for (UInteger i = 0; i < n; i++) { UInt64 w = from[i]; UInteger d = (UInteger)(w >> (UInt64)shift & 2047); int at = next[d]; next[d] = at + 1; to[at] = w; }
+}
++ (void)copy:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n to:(Byte *)to at:(UInteger)at room:(UInteger)room
+{
+    if (at <= room && k <= room - at && i <= n && k <= n - i) { for (UInteger j = 0; j < k; j++) { to[at + j] = b[i + j]; } }
+}
++ (Int64)element:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    UInteger first = i; UInt32 x = 0;
+    while (i < n && b[i] >= '0' && b[i] <= '9' && i - first < 9) { x = x * 10 + ((UInt32)b[i] - 48); i += 1; }
+    if (i == first || i >= n || (b[i] != ',' && b[i] != ']')) { return -1; }
+    return (Int64)x << 8 | (Int64)(i - first);
+}
++ (UInteger)hash:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n
+{
+    UInteger h = 2166136261; if (i > n || k > n - i) { return 0; }
+    for (UInteger j = 0; j < k; j++) { h = ((h ^ (UInteger)b[i + j]) * 16777619) & 0xffffffff; }
+    return h ^ (h >> 15);
 }
 + (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n
 {

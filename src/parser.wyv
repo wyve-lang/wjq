@@ -616,6 +616,10 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
         switch (d.op) {
             case OIterate: flat = self.nodes[d.a].one != 0; break;
             case ORange: flat = YES; for (int j = 0; j < d.c; j++) { if (self.nodes[self.kids[d.b + j]].one == 0) { flat = NO; } } break;
+            case OForeach: {
+                Node s = self.nodes[d.a];
+                flat = s.flat != 0 && (s.op == OIterate || (s.op == ORange && s.c == 1)) && self.nodes[d.b].one != 0 && self.nodes[d.c].one != 0 && (d.d < 0 || self.nodes[d.d].flat != 0); break;
+            }
             case OComma: flat = self.nodes[d.a].flat != 0 && self.nodes[d.b].flat != 0; break;
             case OPipe: if (d.most == 0) { Node s = self.nodes[d.a]; flat = (s.op == OIterate || s.op == ORange) && s.flat != 0 && self.nodes[d.b].most != 0; } break;
             default: break;
