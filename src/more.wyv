@@ -165,19 +165,23 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
         if (![new read:p length:p.count flags:flags.kind == VString ? [self plain:flags] : @""]) { self.pattern = (Value){VNull, 0, 0}; return [self fail:[String stringWithFormat:@"Regex failure: %@", [Regex reason:new.reason]]]; }
         self.regex = new;
     }
-    int begin = (int)v.x, end = begin + v.len, from = begin, mine = (int)self.found.count, counted = begin, letters = 0;
-    self.regex.begin = begin; self.regex.end = end;
+    int begin = (int)v.x, from = 0, mine = (int)self.found.count, counted = begin, letters = 0;
+    // only the string that is searched, and not all that there is: positions in it count from its beginning
+    MutableArray<Byte> *bytes = [MutableArray array];
+    for (int i = 0; i < v.len; i++) { [bytes addObject:self.bytes[begin + i]]; }
+    self.regex.begin = 0; self.regex.end = v.len;
     Value offset = {VNull, 0, 0}, length = offset, string = offset, captures = offset, name = offset;
-    while (from <= end) {
-        MutableArray<Byte> *bytes = self.bytes; BOOL hit = [self.regex find:bytes length:bytes.count from:from];
+    while (from <= v.len) {
+        BOOL hit = [self.regex find:bytes length:bytes.count from:from];
         if (!hit) { break; }
         if (only) { return [self truth:YES]; }
-        int a = self.regex.slots[0], b = self.regex.slots[1];
+        int a = begin + self.regex.slots[0], b = begin + self.regex.slots[1];
         if (offset.kind == VNull) { offset = [self text:@"offset"]; length = [self text:@"length"]; string = [self text:@"string"]; captures = [self text:@"captures"]; name = [self text:@"name"]; }
         letters += [self lettersFrom:counted to:a]; counted = a;
         int inner = (int)self.found.count;
         for (int g = 0; g < self.regex.groups; g++) {
             int p = self.regex.slots[2 * g + 2], q = self.regex.slots[2 * g + 3]; BOOL there = p >= 0 && q >= p;
+            p += begin; q += begin;
             Value o = [self object:4], x = there ? (Value){VString, q - p, p} : (Value){VNull, 0, 0}, called = {VNull, 0, 0};
             if (self.regex.names[2 * g + 1] > 0) { called = (Value){VString, self.regex.names[2 * g + 1], pattern.x + self.regex.names[2 * g]}; }
             o = [self put:[self number:!there ? -1 : p >= a ? letters + [self lettersFrom:a to:p] : letters - [self lettersFrom:p to:a]] key:offset in:o];
@@ -193,7 +197,7 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
         o = [self put:groups key:captures in:o];
         [self.found addObject:o];
         if (!all) { break; }
-        from = b > a ? b : b + 1;
+        from = (b > a ? b : b + 1) - begin;
     }
     return only ? [self truth:NO] : [self array:mine];
 }
