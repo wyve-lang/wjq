@@ -315,7 +315,7 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     }
     return n + 1;
 }
-+ (UInteger)bitOf:(UInteger)size first:(Byte)c { return (size * 8 + (UInteger)c) & 63; }
++ (UInteger)bitOf:(UInteger)size first:(Byte)c { return ((size & 7) * 8 + (UInteger)c) & 63; }
 // The quote before the next key that may be one of those in `mask`, or the `}` at the end. A key with an escape in it is
 // another one only after it is read, so that is left to `read:`.
 // All of it is one loop, as a call for each value would cost more than most values do. Bit 0 of `kinds` says whether what was opened last is
