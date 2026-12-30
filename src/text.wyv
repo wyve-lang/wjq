@@ -245,13 +245,14 @@
 }
 - (Value)json:(Value)v
 {
-    if ((v.kind == VNumber && v.len == 0 && v.x > 0 && v.x < 4294967296.0 && (double)(UInt32)v.x == v.x) || (v.kind == VString && v.len <= 62 && !self.ascii)) {
+    if ((v.kind == VNumber && v.len == 0 && v.x > 0 && v.x < 4294967296.0 && (double)(UInt32)v.x == v.x) || (v.kind == VString && v.len <= 62)) {
         Byte piece[64]; int place = (int)self.bytes.count;
         UInteger k = v.kind == VNumber ? [Look spell:(UInt32)v.x to:piece at:0 room:64] : [Look quote:self.bytes from:(UInteger)[Machine place:v] many:(UInteger)v.len count:self.bytes.count to:piece at:0 room:64];
         if (k > 0) { [self add:piece many:k]; return (Value){VString, (int)k, place}; }
     }
-    int from = (int)self.out.count, at = (int)self.bytes.count;
-    [self write:v indent:-1];
+    // `-a` is for what goes out only
+    int from = (int)self.out.count, at = (int)self.bytes.count; BOOL ascii = self.ascii;
+    self.ascii = NO; [self write:v indent:-1]; self.ascii = ascii;
     int n = (int)self.out.count - from;
     for (int i = 0; i < n; i += 64) {
         Byte piece[64]; int k = MIN(64, n - i);

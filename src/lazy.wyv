@@ -233,11 +233,59 @@
 }
 - (Value)readAs:(int)how { return how == 1 ? [self readWanted] : [self read:0]; }
 // The filter for each input. The program ends with what this gives.
+// The first `k` of what waits in `line`
+- (void)out:(Array<Byte> *)line many:(UInteger)k
+{
+    if (k == 0 || k > line.count) { return; }
+    UInteger was = self.out.count; [self.out addObjectsFromArray:line];
+    [self.out removeObjectsInRange:MakeRange(was + k, line.count - k)];
+    if (self.out.count > 60000) { [self flush]; }
+}
+// One object after the other, as long as each lies in what was read, and the filter has at most one result for it and finds nothing wrong.
+// YES if it did any. Where that ends, `inputAt` is at the first one that is not done. As such a filter does nothing but ask for keys, it may be asked again.
+- (BOOL)rows:(int)env
+{
+    Byte line[4096]; UInteger used = 0; BOOL any = NO; Node top = self.nodes[self.argument]; int filled = self.filled, cell = top.op == OField && top.d > 0 ? filled + 2 * top.d - 1 : -1;
+    while (self.inputAt < self.inputEnd) {
+        Byte c = self.bytes[self.inputAt];
+        if (c == '\n' || c == ' ') { self.inputAt += 1; continue; }
+        if (c != '{') { break; }
+        int start = self.inputAt; Value v = [self readWanted]; if (self.state != 0) { self.state = 0; self.inputAt = start; break; }
+        BOOL plain = v.kind == VObject && filled > 0 && (int)v.x == filled;
+        Value x = cell >= 0 && plain ? self.cells[cell] : [self kept:self.argument of:v env:env];
+        if (self.state != 0) { self.state = 0; self.inputAt = start; [self forget]; break; }
+        if (x.kind != VNone) {
+            if (used > 4032) { [self out:line many:used]; used = 0; }
+            UInteger k = 0, all = self.bytes.count;
+            if (x.kind == VNumber && x.len == 0 && x.x > 0 && x.x < 4294967296.0 && (double)(UInt32)x.x == x.x) { k = [Look spell:(UInt32)x.x to:line at:used room:4095]; }
+            else if (x.kind == VNumber && x.len == 1) { line[used] = '0'; k = 1; }
+            else if (x.kind == VString && x.len <= 60 && !self.ascii) {
+                if (self.raw) { k = (UInteger)x.len; [Look copy:self.bytes from:(UInteger)[Machine place:x] many:k count:all to:line at:used room:4095]; if (k == 0) { k = 4096; } }
+                else { k = [Look quote:self.bytes from:(UInteger)[Machine place:x] many:k + (UInteger)x.len count:all to:line at:used room:4095]; }
+            }
+            else if (x.kind == VNull) { line[used] = 'n'; line[used + 1] = 'u'; line[used + 2] = 'l'; line[used + 3] = 'l'; k = 4; }
+            else if (x.kind == VObject && plain && (int)x.x == filled && self.filledTo - self.filledFrom < 2000) {
+                // the input as it came
+                UInteger n = (UInteger)(self.filledTo - self.filledFrom);
+                if ([Look exact:self.bytes from:(UInteger)self.filledFrom count:(UInteger)self.filledTo deep:0] == (UInteger)self.filledTo) {
+                    if (used + n + 1 > 4095) { [self out:line many:used]; used = 0; }
+                    [Look copy:self.bytes from:(UInteger)self.filledFrom many:n count:all to:line at:used room:4095]; k = n;
+                }
+            }
+            // 4096 stands for a text without letters
+            if (k == 0) { [self out:line many:used]; used = 0; [self print:x]; }
+            else { if (k < 4096) { used += k; } self.last = x.kind; if (!self.joined) { line[used] = '\n'; used += 1; } }
+        }
+        [self forget]; any = YES;
+    }
+    [self out:line many:used];
+    return any;
+}
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput
 {
-    int code = 0; Value none = {VNone, 0, 0}; BOOL once = null || slurp;
+    int code = 0; Value none = {VNone, 0, 0}; BOOL once = null || slurp, few = self.nodes[self.argument].most != 0;
     for (;;) {
-        Value v = {VNull, 0, 0}; int after = -1;
+        Value v = {VNull, 0, 0}; int after = -1, last = self.last;
         if (!null) {
             if (rawInput && slurp) { v = (Value){VString, self.inputEnd - self.inputAt, self.inputAt}; self.inputAt = self.inputEnd; }
             else if (slurp) { v = (Value){VArray, 0, 0}; for (;;) { [self skip]; if (self.inputAt >= self.inputEnd || self.state != 0) { break; } Value x = [self read:0]; v = [self append:v item:x]; } }
@@ -245,8 +293,9 @@
             else {
                 BOOL over = NO;
                 for (;;) {
+                    if (how == 1 && few && [self rows:env]) { code = 0; }
                     [self skip]; int before = self.inputAt;
-                    if (how == 2 && before < self.inputEnd) { after = [self stream:env then:print]; if (after >= 0) { break; } }
+                    if (how == 2 && before < self.inputEnd) { last = self.last; after = [self stream:env then:print]; if (after >= 0) { break; } }
                     if (before < self.inputEnd) { if (self.whole || how == 1) { v = [self readAs:how]; } else { @autoreleasepool { v = [self readAs:how]; } } if (self.ended || (self.state == 0 && self.inputAt < self.inputEnd)) { break; } }
                     else if (self.ended) { over = YES; break; }
                     // it may go on in the next piece. One that is longer than a piece is read in one go.
@@ -257,6 +306,7 @@
             }
             if (self.state != 0) { self.state = 0; String *why = [self whatIsWrongFrom:self.inputStart to:self.inputEnd]; [self complain:[String stringWithFormat:@"wjq: parse error: %@\n", why.length > 0 ? why : [self plain:self.wrong]]]; self.stopped = YES; return 5; }
         }
+        if (after < 0) { last = self.last; }
         if (after >= 0) { self.state = after; }
         else if (self.nodes[self.argument].most != 0) { Value x = [self kept:self.argument of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self print:x]; } }
         else { [self eval:self.argument of:v at:none env:env then:print]; }
@@ -264,7 +314,7 @@
         if (self.state == 1) {
             if (self.wrong.kind == VString) { [self complain:[String stringWithFormat:@"wjq: error (at %@): %@\n", [self place], [self plain:self.wrong]]]; }
             else { Value s = [self json:self.wrong]; [self complain:[String stringWithFormat:@"wjq: error (at %@) (not a string): %@\n", [self place], [self plain:s]]]; }
-            code = 5; self.last = -1;       // for `-e` it is as if nothing had come out so far
+            code = 5; self.last = last;       // for `-e` it is as if this input had not been there
         } else { code = 0; }
         self.state = 0;
         if (once) { break; }

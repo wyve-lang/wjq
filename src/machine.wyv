@@ -311,6 +311,8 @@
 - (Value)readAs:(int)how;
 - (BOOL)fill:(int)least from:(Array<String *> *)files;
 - (void)shift;
+- (void)out:(Array<Byte> *)line many:(UInteger)k;
+- (BOOL)rows:(int)env;
 - (void)fillable;
 - (int)stream:(int)env then:(int)print;
 + (int)lines:(Array<Byte> *)b from:(int)from to:(int)to;

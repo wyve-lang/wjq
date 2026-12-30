@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
-      WYVE: ${{ inputs.wyve || 'develop one-table' }}
+      WYVE: ${{ inputs.wyve || 'develop' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

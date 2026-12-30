@@ -1345,7 +1345,7 @@
 - (void)print:(Value)v
 {
     if ([self printShort:v]) { self.last = v.kind; if (self.out.count > 60000 && !self.holding) { [self flush]; } return; }
-    if (v.kind == VString && self.raw) { int at = [Machine place:v]; [self put:at count:v.len]; }
+    if (v.kind == VString && self.raw && !self.ascii) { int at = [Machine place:v]; [self put:at count:v.len]; }
     else if (v.kind == VObject && self.filled > 0 && (int)v.x == self.filled) { [self printInput]; }
     else { [self write:v indent:self.compact ? -1 : 0]; }
     self.last = v.kind;
