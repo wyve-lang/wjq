@@ -34,6 +34,8 @@
 @property int argument;                      // the node of the whole filter
 @property Value third;                       // the third argument of a function that has three
 @property int code;
+@property int plainFrom;                     // a stretch of `bytes` that is known to hold only letters of one byte
+@property int plainTo;
 @property int deep;                          // how deep a comparison and the like are
 @property BOOL asksEqual;
 @property BOOL strict;                       // JSON is read, not a filter
@@ -165,6 +167,9 @@
 + (BOOL)isTrue:(Value)v;
 - (void)cutUpds:(int)n;
 - (Value)step:(Value)p key:(Value)key;
+- (Value)arg:(int)n of:(Value)v env:(int)env;
+- (void)gather:(int)n of:(Value)v env:(int)env;
+- (Value)kept:(int)n of:(Value)v env:(int)env;
 - (void)cutWays:(int)n;
 - (void)leave:(int)kind node:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k i:(int)i;
 - (void)cannotIterate:(Value)v;

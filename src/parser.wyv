@@ -10,7 +10,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
 @implementation Machine (Parser)
 - (int)node:(Op)op a:(int)a b:(int)b c:(int)c d:(int)d
 {
-    [self.nodes addObject:(Node){op, a, b, c, d, 1, (Value){VNull, 0, 0}}];
+    [self.nodes addObject:(Node){op, a, b, c, d, 1, 1, 1, (Value){VNull, 0, 0}}];
     return (int)self.nodes.count - 1;
 }
 - (int)constant:(Value)v { int n = [self node:OConst a:0 b:0 c:0 d:0]; self.nodes[n].v = v; return n; }
@@ -509,8 +509,29 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
             if (d.op == OCall) {
                 for (int j = 0; j < d.c; j++) {
                     int at = d.a * 32 + MIN(j, 31);
-                    if (many[at] == 0 && (self.functions[d.a].dollars >> j & 1) == 0 && self.nodes[self.kids[d.b + j]].one == 0) { many[at] = 1; changed = YES; }
+                    Node w = self.nodes[self.kids[d.b + j]]; int now = w.one != 0 ? 0 : w.most != 0 ? 1 : 2;
+                    if ((int)many[at] < now && (self.functions[d.a].dollars >> j & 1) == 0) { many[at] = (Byte)now; changed = YES; }
                 }
+            }
+            if (d.most != 0) {
+                // none or one: what is worked out on the way has to be one, but for what goes on through a pipe
+                BOOL most = d.one != 0;
+                switch (d.op) {
+                    case OEmpty: most = YES; break;
+                    case OPipe: most = self.nodes[d.a].most != 0 && self.nodes[d.b].most != 0; break;
+                    case OBind: most = self.nodes[d.a].one != 0 && self.nodes[d.b].most != 0; break;
+                    case OIf: most = self.nodes[d.a].one != 0 && self.nodes[d.b].most != 0 && self.nodes[d.c].most != 0; break;
+                    case OClosure: most = many[d.c] < 2; break;
+                    case OTry: most = self.nodes[d.a].most != 0 && (d.b < 0 || self.nodes[d.b].most != 0); break;
+                    case OCall: {
+                        Function f = self.functions[d.a];
+                        most = self.nodes[f.body].most != 0;
+                        for (int j = 0; j < d.c; j++) { if ((f.dollars >> j & 1) != 0 && self.nodes[self.kids[d.b + j]].one == 0) { most = NO; } }
+                        break;
+                    }
+                    default: break;
+                }
+                if (!most) { self.nodes[i].most = 0; changed = YES; }
             }
             if (d.one == 0) { continue; }
             BOOL one = YES;
@@ -535,6 +556,23 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
                 default: one = NO; break;
             }
             if (!one) { self.nodes[i].one = 0; changed = YES; }
+        }
+    }
+    // those whose results lie side by side
+    for (int i = 0; i < (int)self.nodes.count; i++) {
+        Node d = self.nodes[i]; BOOL flat = d.most != 0;
+        switch (d.op) {
+            case OIterate: flat = self.nodes[d.a].one != 0; break;
+            case ORange: flat = YES; for (int j = 0; j < d.c; j++) { if (self.nodes[self.kids[d.b + j]].one == 0) { flat = NO; } } break;
+            case OComma: flat = self.nodes[d.a].flat != 0 && self.nodes[d.b].flat != 0; break;
+            case OPipe: if (d.most == 0) { Node s = self.nodes[d.a]; flat = (s.op == OIterate || s.op == ORange) && s.flat != 0 && self.nodes[d.b].most != 0; } break;
+            default: break;
+        }
+        self.nodes[i].flat = flat ? 1 : 0;
+        // a key that is always one need not be in an array
+        if (d.op == ONative && (d.a == NSortBy || d.a == NGroupBy || d.a == NUniqueBy || d.a == NMinBy || d.a == NMaxBy)) {
+            Node keys = self.nodes[self.kids[d.b]], pipe = self.nodes[keys.a];
+            if (keys.op == OCollect && pipe.op == OPipe && self.nodes[pipe.a].op == OIterate) { Node key = self.nodes[pipe.b]; if (key.op == OCollect && self.nodes[key.a].one != 0) { self.nodes[keys.a].b = key.a; } }
         }
     }
 }

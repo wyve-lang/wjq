@@ -285,7 +285,10 @@
     if (v.kind == VString) {
         // the ends count letters, not bytes
         int more = 0;
-        for (int i = 0; i < v.len; i++) { if (((int)self.bytes[start + i] & 0xC0) == 0x80) { more += 1; } }
+        if (start < self.plainFrom || start + v.len > self.plainTo) {
+            for (int i = 0; i < v.len; i++) { if (((int)self.bytes[start + i] & 0xC0) == 0x80) { more += 1; } }
+            if (more == 0) { self.plainFrom = start; self.plainTo = start + v.len; }
+        }
         plain = more == 0; n -= more;
     }
     double from = a.kind == VNull || a.x != a.x ? 0 : floor(a.x), to = b.kind == VNull || b.x != b.x ? n : ceil(b.x);

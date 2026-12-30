@@ -69,11 +69,10 @@
     if (x < -DBL_MAX) { x = -DBL_MAX; }
     if (x == trunc(x) && fabs(x) < 1e17) {
         if (x == 0) { [self say:copysign(1.0, x) < 0 ? @"-0" : @"0"]; return; }
-        Int64 n = (Int64)x;
+        Int64 n = (Int64)x; Byte made[20] = {0}; int at = 20;
         if (n < 0) { [self.out addObject:'-']; n = -n; }
-        Int64 unit = 1;
-        while (n / unit >= 10) { unit *= 10; }
-        while (unit > 0) { [self.out addObject:(Byte)(48 + n / unit % 10)]; unit /= 10; }
+        while (n > 0) { at -= 1; made[at] = (Byte)(48 + n % 10); n /= 10; }
+        for (int i = at; i < 20; i++) { [self.out addObject:made[i]]; }
         return;
     }
     // the shortest that reads back as the same number, spelled as jq does: 1e-07 for 0.0000001, all digits below 1e17
