@@ -27,6 +27,9 @@
 + (UInteger)spell:(UInt32)n to:(Byte *)to at:(UInteger)at room:(UInteger)room;
 @bounds(b: n)
 + (BOOL)same:(const Byte *)b at:(UInteger)i and:(UInteger)j many:(UInteger)k count:(UInteger)n;
+// Puts each of `from` into `to` by eleven of its bits, and those that have the same ones there one behind the other as they came
+@bounds(from: n, to: n, next: size)
++ (void)deal:(const UInt64 *)from count:(UInteger)n by:(UInteger)shift to:(UInt64 *)to next:(int *)next size:(UInteger)size;
 // What up to nine digits say
 @bounds(b: n)
 + (int)few:(const Byte *)b from:(UInteger)i to:(UInteger)end count:(UInteger)n;
@@ -97,6 +100,14 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     int x = 0; if (end > n || end - i > 9) { return 0; }
     while (i < end) { x = x * 10 + ((int)b[i] - 48); i += 1; }
     return x;
+}
++ (void)deal:(const UInt64 *)from count:(UInteger)n by:(UInteger)shift to:(UInt64 *)to next:(int *)next size:(UInteger)size
+{
+    if (size != 2048 || shift > 63) { return; }
+    for (UInteger i = 0; i < size; i++) { next[i] = 0; }
+    for (UInteger i = 0; i < n; i++) { next[(UInteger)(from[i] >> (UInt64)shift & 2047)] += 1; }
+    int sum = 0; for (UInteger i = 0; i < size; i++) { int c = next[i]; next[i] = sum; sum += c; }
+    for (UInteger i = 0; i < n; i++) { UInt64 w = from[i]; UInteger d = (UInteger)(w >> (UInt64)shift & 2047); int at = next[d]; next[d] = at + 1; to[at] = w; }
 }
 + (UInteger)digits:(const Byte *)b from:(UInteger)i count:(UInteger)n
 {

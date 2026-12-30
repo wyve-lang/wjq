@@ -75,8 +75,9 @@
         if (a.kind != VNumber || b.kind != VNumber || c.kind != VNumber) { [self fail:@"Range bounds must be numeric"]; return; }
         if (s.c == 1) { to = a.x; } else { from = a.x; to = b.x; } if (s.c == 3) { by = c.x; }
         if (by == 0) { return; }
+        Value start = s.c == 1 ? [Machine zero] : a;
         for (double q = from; by > 0 ? q < to : q > to; q += by) {
-            Value x = {VNumber, 0, q};
+            Value x = q == from ? start : (Value){VNumber, 0, q};
             if (piped) { x = [self kept:d.b of:x env:env]; if (self.state != 0) { return; } if (x.kind == VNone) { continue; } }
             [self.found addObject:x];
         }
@@ -98,6 +99,68 @@
 }
 // `[range(…)]`, and `[range(…) | f]` or `[.[] | f]`, where `f` has one result each: how many there will be is known, so they are
 // put where they stay.
+// `-.`, `. % 2` and the like for a number, of which the nodes were read before, or VNone for all else
++ (Value)quick:(Node)d left:(Node)l right:(Node)r of:(Value)v
+{
+    Value none = {VNone, 0, 0};
+    if (d.op == ONegate) { return l.op != OIdentity || v.kind != VNumber ? none : v.len == 0 ? (Value){VNumber, 0, -v.x} : v.len == 1 ? v : none; }
+    if (d.op == OIdentity) { return v; }
+    if (d.op != OBinary || (l.op != OIdentity && l.op != OConst) || (r.op != OIdentity && r.op != OConst)) { return none; }
+    Value a = l.op == OConst ? l.v : v, b = r.op == OConst ? r.v : v;
+    if (a.kind != VNumber || b.kind != VNumber) { return none; }
+    switch (d.c) {
+        case '+': return (Value){VNumber, 0, a.x + b.x};
+        case '-': return (Value){VNumber, 0, a.x - b.x};
+        case '*': return (Value){VNumber, 0, a.x * b.x};
+        case '/': return b.x != 0 ? (Value){VNumber, 0, a.x / b.x} : none;
+        case '%': return fabs(a.x) < 4503599627370496.0 && fabs(b.x) < 4503599627370496.0 && (Int64)b.x != 0 ? (Value){VNumber, 0, (double)((Int64)a.x % (Int64)b.x)} : none;
+        default: { int is = [Machine compare:d.c of:a and:b]; return is < 0 ? none : (Value){is != 0 ? VTrue : VFalse, 0, 0}; }
+    }
+}
+// An array of `f` of each of the `n` numbers from `from` on, or, if `first` is not negative, of each cell from there on. `f` is -1 for these
+// themselves. VNone, and nothing is changed, if one of them is not for `quick:`. As `quick:` takes no room, the results go in one after the
+// other, many at once.
+- (Value)row:(int)f of:(int)n from:(Value)start by:(double)by first:(int)first step:(int)step env:(int)env
+{
+    Node it = {OIdentity, 0, 0, 0, 0, 1, 1, 1, (Value){VNull, 0, 0}}, d[8], l[8], r[8]; Value none = {VNone, 0, 0};
+    // from the outside in: each step has a number on one side, or nothing, and on the other what the steps after it come to
+    int steps = 0, left = 0, later[8] = {0}, envs[8] = {0}, m = f;
+    while (m >= 0) {
+        Node x = self.nodes[m];
+        if (x.op == OClosure) {
+            // an argument, as in `map(f)`: what was given for it
+            Env e = self.envs[[self up:env by:x.a]]; if (e.node < 0) { return none; }
+            m = e.node; env = e.env; continue;
+        }
+        if (x.op == OIdentity) { if (left == 0) { break; } left -= 1; m = later[left]; env = envs[left]; continue; }
+        if (x.op == OPipe) { if (left == 8) { return none; } later[left] = x.a; envs[left] = env; left += 1; m = x.b; continue; }
+        if (steps == 8 || (x.op != ONegate && x.op != OBinary)) { return none; }
+        d[steps] = x; l[steps] = it; r[steps] = it; m = x.a;
+        if (x.op == OBinary) {
+            Node a = self.nodes[x.a], b = self.nodes[x.b];
+            if (b.op == OConst) { r[steps] = b; } else if (a.op == OConst) { l[steps] = a; m = x.b; } else if (a.op != OIdentity || b.op != OIdentity) { return none; }
+        }
+        steps += 1;
+    }
+    int was = (int)self.cells.count, at = was + 2;
+    [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){n, n, 0}];
+    for (int i = 0; i < n; i += 64) {
+        Value piece[64]; int many = MIN(64, n - i);
+        if (first < 0) { for (int j = 0; j < 64; j++) { piece[j] = (Value){VNumber, 0, start.x + (double)(i + j) * by}; } if (i == 0) { piece[0] = start; } }
+        else { for (int j = 0; j < many; j++) { piece[j] = self.cells[first + (i + j) * step]; } }
+        if (steps > 0) {
+            BOOL good = YES;
+            for (int k = steps - 1; k >= 0 && good; k--) {
+                Node a = d[k], b = l[k], c = r[k];
+                for (int j = 0; j < many; j++) { Value x = [Machine quick:a left:b right:c of:piece[j]]; if (x.kind == VNone) { good = NO; break; } piece[j] = x; }
+            }
+            if (!good) { [self.cells removeObjectsInRange:MakeRange((UInteger)was, self.cells.count - (UInteger)was)]; return none; }
+        }
+        [self.cells addObjectsFromArray:piece];
+    }
+    [self.cells removeObjectsInRange:MakeRange((UInteger)(at + n), self.cells.count - (UInteger)(at + n))];
+    return (Value){VArray, n, at};
+}
 - (Value)counted:(int)n of:(Value)v env:(int)env
 {
     Value none = {VNone, 0, 0}; Node s = self.nodes[n]; int f = -1;
@@ -106,7 +169,9 @@
         Value a = [self arg:s.a of:v env:env]; if (self.state != 0) { return none; }
         if (a.kind != VArray && a.kind != VObject) { [self cannotIterate:a]; return none; }
         if (a.len == 0) { return (Value){VArray, 0, 0}; }
-        int step = a.kind == VObject ? 2 : 1, first = (int)a.x + step - 1, at = [self room:a.len];
+        int step = a.kind == VObject ? 2 : 1, first = (int)a.x + step - 1;
+        Value quick = [self row:f of:a.len from:none by:0 first:first step:step env:env]; if (quick.kind != VNone) { return quick; }
+        int at = [self room:a.len];
         for (int i = 0; i < a.len; i++) { Value x = [self kept:f of:self.cells[first + i * step] env:env]; if (self.state != 0) { return none; } self.cells[at + i] = x; }
         self.cells[at - 1].len = a.len;
         return (Value){VArray, a.len, at};
@@ -117,11 +182,13 @@
     if (a.kind != VNumber || b.kind != VNumber || c.kind != VNumber) { return [self fail:@"Range bounds must be numeric"]; }
     if (s.c == 1) { to = a.x; } else { from = a.x; to = b.x; } if (s.c == 3) { by = c.x; }
     if (by == 0 || (by > 0 ? !(from < to) : !(from > to))) { return (Value){VArray, 0, 0}; }
+    Value start = s.c == 1 ? [Machine zero] : a;
     double many = ceil((to - from) / by);
     if (from == trunc(from) && by == trunc(by) && fabs(from) < 1e9 && fabs(by) < 1e6 && many < 1e8) {
+        Value quick = [self row:f of:(int)many from:start by:by first:-1 step:1 env:env]; if (quick.kind != VNone) { return quick; }
         int count = (int)many, at = [self room:count];
         for (int i = 0; i < count; i++) {
-            Value x = {VNumber, 0, i == 0 ? from : from + (double)i * by};
+            Value x = i == 0 ? start : (Value){VNumber, 0, from + (double)i * by};
             if (f >= 0) { x = [self kept:f of:x env:env]; if (self.state != 0) { return none; } }
             self.cells[at + i] = x;
         }
@@ -130,7 +197,7 @@
     }
     int first = (int)self.found.count;
     for (double q = from; by > 0 ? q < to : q > to; q += by) {
-        Value x = {VNumber, 0, q};
+        Value x = q == from ? start : (Value){VNumber, 0, q};
         if (f >= 0) { x = [self kept:f of:x env:env]; if (self.state != 0) { [self cutFound:first]; return none; } }
         [self.found addObject:x];
     }
@@ -154,8 +221,9 @@
     if (a.kind != VNumber || b.kind != VNumber || c.kind != VNumber) { return [self fail:@"Range bounds must be numeric"]; }
     if (s.c == 1) { to = a.x; } else { from = a.x; to = b.x; } if (s.c == 3) { by = c.x; }
     if (by == 0) { return none; }
+    Value start = s.c == 1 ? [Machine zero] : a;
     for (double q = from; by > 0 ? q < to : q > to; q += by) {
-        Value x = {VNumber, 0, q};
+        Value x = q == from ? start : (Value){VNumber, 0, q};
         if (f >= 0) { x = [self kept:f of:x env:env]; if (self.state != 0) { return none; } }
         if (x.kind != VNone) { last = x; }
     }
@@ -167,7 +235,11 @@
     int n = end - start, from = (int)v.x;
     [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){n, n, 0}];
     int at = (int)self.cells.count;
-    for (int j = start; j < end; j++) { Value x = self.cells[from + self.places[first + j]]; [self.cells addObject:x]; }
+    for (int j = start; j < end; j += 64) {
+        Value piece[64]; int many = MIN(64, end - j);
+        for (int i = 0; i < many; i++) { piece[i] = self.cells[from + self.places[first + j + i]]; }
+        if (many == 64) { [self.cells addObjectsFromArray:piece]; } else { for (int i = 0; i < many; i++) { [self.cells addObject:piece[i]]; } }
+    }
     return (Value){VArray, n, at};
 }
 // Two numbers: 1 if it is so, 0 if not, and -1 where they have to be looked at more closely, or `op` compares nothing
@@ -222,7 +294,7 @@
             }
             case ONegate: {
                 Value a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; }
-                if (a.kind == VNumber && a.len == 0 && a.x != 0) { return (Value){VNumber, 0, -a.x}; }
+                if (a.kind == VNumber && a.len == 0) { return (Value){VNumber, 0, -a.x}; }
                 return a.kind == VNumber ? [self minus:a] : [self fail:[String stringWithFormat:@"%@ cannot be negated", [self shown:a]]];
             }
             case OAnd: case OOr: {
@@ -259,7 +331,7 @@
             case OCollect: {
                 int from = (int)self.found.count; Node w = self.nodes[d.a];
                 if (w.one != 0) { Value x = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } int at = [self room:1]; self.cells[at] = x; self.cells[at - 1].len = 1; return (Value){VArray, 1, at}; }
-                if (w.flat != 0 && (w.op == ORange || (w.op == OPipe && self.nodes[w.b].one != 0))) { return [self counted:d.a of:v env:env]; }
+                if (w.flat != 0 && (w.op == ORange || w.op == OIterate || (w.op == OPipe && self.nodes[w.b].one != 0))) { return [self counted:d.a of:v env:env]; }
                 if (w.flat != 0) { [self gather:d.a of:v env:env]; if (self.state != 0) { [self cutFound:from]; return none; } return [self array:from]; }
                 int t = [self then:(Then){.kind = KCollect}];
                 int r = [self eval:d.a of:v at:none env:env then:t]; self.thensUsed = t;
@@ -294,7 +366,7 @@
                     Value to = [self arg:self.kids[s.b] of:v env:env]; if (self.state != 0) { return none; }
                     if (to.kind != VNumber) { return [self fail:@"Range bounds must be numeric"]; }
                     int envs = self.envsUsed;
-                    for (double q = 0; q < to.x; q += 1) { start = [self one:d.c of:start env:[self push:(Env){(Value){VNumber, 0, q}, -1, 0, env}]]; self.envsUsed = envs; if (self.state != 0) { return none; } }
+                    for (double q = 0; q < to.x; q += 1) { start = [self one:d.c of:start env:[self push:(Env){q == 0 ? [Machine zero] : (Value){VNumber, 0, q}, -1, 0, env}]]; self.envsUsed = envs; if (self.state != 0) { return none; } }
                     return start;
                 }
                 if (self.nodes[d.c].one != 0 && s.flat != 0 && s.op == OIterate) {
@@ -480,7 +552,7 @@
                 double from = d.c == 1 ? 0 : d.c == 2 ? b.x : a.x, to = d.c == 3 ? b.x : c.x, by = d.c == 3 ? c.x : 1;
                 if (!(by > 0 ? from < to : by < 0 && from > to)) { mode = MBack; break; }
                 if (by > 0 ? from + by < to : from + by > to) { [self leave:WRange node:0 of:(Value){VNumber, 0, from + by} at:(Value){VNone, 0, to} env:0 then:k i:[self then:(Then){.kind = KRange, .v = (Value){VNumber, 0, by}}]]; }
-                v = (Value){VNumber, 0, from}; if (p.kind != VNone) { p = (Value){VLost, 0, 0}; } mode = MGive; break;
+                v = d.c == 1 ? [Machine zero] : d.c == 2 ? b : a; if (p.kind != VNone) { p = (Value){VLost, 0, 0}; } mode = MGive; break;
             }
             if (d.c > 2) { self.third = a; }
             Value x = [self native:d.a of:v with:c and:b];
@@ -910,8 +982,8 @@
         for (int i = 0; i < b.len; i++) {
             BOOL there = NO; Value x = self.cells[(int)b.x + i]; int first = (int)a.x;
             // most of them are of another type, or numbers
-            if (x.kind == VNumber && x.len == 0) {
-                for (int j = 0; j < a.len && !there; j++) { Value y = self.cells[first + j]; if (y.kind == VNumber) { there = y.len == 0 ? y.x == x.x : [self compareFlat:y to:x] == 0; } }
+            if (x.kind == VNumber && x.len <= 1) {
+                for (int j = 0; j < a.len && !there; j++) { Value y = self.cells[first + j]; if (y.kind == VNumber) { there = y.len <= 1 ? y.x == x.x : [self compareFlat:y to:x] == 0; } }
             } else {
                 for (int j = 0; j < a.len && !there; j++) { Value y = self.cells[first + j]; if (y.kind == x.kind) { there = x.kind <= VTrue || (x.kind == VArray && x.len == 0) || [self does:y contain:x]; } }
             }
@@ -1055,10 +1127,15 @@
             if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"%@ and %@ cannot be iterated over", [self shown:v], [self shown:f == NMin || f == NMax ? v : a]]]; }
             if (v.len == 0) { return null; }
             Value keys = f == NMin || f == NMax ? v : self.bareKeys ? a : [self bare:a], q = self.cells[(int)keys.x]; int best = 0;
+            BOOL least = f == NMin || f == NMinBy, plain = q.kind == VNumber && q.x == q.x; double most = q.x;
             for (int i = 1; i < v.len; i++) {
                 Value p = self.cells[(int)keys.x + i]; int c = 0;
+                if (plain && p.kind == VNumber) {
+                    if (least ? p.x > most : p.x < most) { continue; }
+                    if (least ? p.x < most : p.x > most) { best = i; q = p; most = p.x; continue; }
+                }
                 if (p.kind == VNumber && q.kind == VNumber && (p.x < q.x || p.x > q.x)) { c = p.x < q.x ? -1 : 1; } else { c = [self compare:p to:q]; }
-                if (f == NMin || f == NMinBy ? c < 0 : c >= 0) { best = i; q = p; } }
+                if (least ? c < 0 : c >= 0) { best = i; q = p; plain = q.kind == VNumber && q.x == q.x; most = q.x; } }
             return [self slot:v at:best];
         }
         case NReverse:
@@ -1215,6 +1292,7 @@
     Byte piece[64]; UInteger k = 0;
     switch (v.kind) {
         case VNumber:
+            if (v.len == 1) { piece[0] = '0'; k = 1; break; }
             if (v.len != 0 || !(v.x > 0) || v.x >= 4294967296.0 || (double)(UInt32)v.x != v.x) { return NO; }
             k = [Look spell:(UInt32)v.x to:piece at:0 room:64]; break;
         case VString:

@@ -16,6 +16,7 @@ int main(int argc, const char *argv[])
 {
     @autoreleasepool {
         Machine m = [Machine new];
+        [m.bytes addObject:'0']; [m.bytes addObject:' '];           // for `zero`
         m.unit = 2; m.last = -1; m.longAt = -1;
         MutableArray<String *> *files = [MutableArray array];
         String *filter = @""; BOOL has = NO, fromFile = NO, null = NO, slurp = NO, rawInput = NO, plain = NO, status = NO, stream = NO; int rest = 0;

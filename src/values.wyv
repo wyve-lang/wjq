@@ -13,6 +13,8 @@
     for (Byte c in s) { [self.bytes addObject:c]; }
     return (Value){VString, (int)s.length, at};
 }
+// A `0` that was written, as jq tells it from one that was worked out: `0 | -.` is `0`, and `1 - 1 | -.` is `-0`. `bytes` begins with it.
++ (Value)zero { return (Value){VNumber, 1, 0}; }
 + (int)place:(Value)v { return v.kind == VString || v.kind == VArray || v.kind == VObject ? (int)v.x : 0; }
 - (Value)number:(double)x { return (Value){VNumber, 0, x}; }
 - (Value)truth:(BOOL)b { return (Value){b ? VTrue : VFalse, 0, 0}; }
@@ -178,7 +180,7 @@
 - (int)compareFlat:(Value)a to:(Value)b
 {
     if (a.kind != b.kind) { return a.kind < b.kind ? -1 : 1; }
-    if (a.kind == VNumber && a.x == b.x && a.len > 0 && b.len > 0) { return [self compareWritten:a to:b]; }
+    if (a.kind == VNumber && a.x == b.x && a.len > 0 && b.len > 0 && a.len != b.len) { return [self compareWritten:a to:b]; }
     if (a.kind == VNumber) { return a.x < b.x ? -1 : a.x == b.x ? 0 : a.x > b.x || a.x == a.x ? 1 : -1; }
     if (a.kind != VString) { return 0; }
     int p = (int)a.x, q = (int)b.x, n = MIN(a.len, b.len);
@@ -216,8 +218,9 @@
 }
 - (Value)minus:(Value)v
 {
-    if (v.x == 0) { return (Value){VNumber, 0, 0}; }
     if (v.len == 0) { return (Value){VNumber, 0, -v.x}; }
+    // a zero that was written has no other sign: `-0` is `0`, and `-0.0` is `0.0`
+    if (v.x == 0 && self.bytes[v.len - 1] != '-') { return v; }
     int i = v.len - 1, at = (int)self.bytes.count;
     if (self.bytes[i] == '-') { i += 1; } else { [self.bytes addObject:'-']; }
     for (;;) { Byte c = i < at ? self.bytes[i] : ' '; if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E')) { break; } [self.bytes addObject:c]; i += 1; }

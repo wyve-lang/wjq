@@ -113,7 +113,7 @@
         if (span == 0) { self.cells[cell] = (Value){VNull, 0, 0}; continue; }
         int from = (int)(span >> 32 & 0x3FFFFFFF), to = (int)(span & 0xFFFFFFFF);
         if (span >> 63 != 0) { self.cells[cell] = (Value){VString, to - from - 2, from + 1}; continue; }
-        if (span >> 62 != 0 && to - from <= 9) { self.cells[cell] = (Value){VNumber, 0, (double)[Look few:self.bytes from:(UInteger)from to:(UInteger)to count:n]}; continue; }
+        if (span >> 62 != 0 && to - from <= 9) { int few = [Look few:self.bytes from:(UInteger)from to:(UInteger)to count:n]; self.cells[cell] = (Value){VNumber, few == 0 ? 1 : 0, (double)few}; continue; }
         self.inputAt = from; Value v = [self read:1];
         if (self.state != 0) { self.state = 0; self.inputAt = start; return [self read:0]; }
         self.cells[cell] = v;

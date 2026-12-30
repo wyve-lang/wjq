@@ -103,6 +103,7 @@
 - (Value)fail:(String *)message;
 - (Value)text:(String *)s;
 + (int)place:(Value)v;
++ (Value)zero;
 - (Value)number:(double)x;
 - (Value)truth:(BOOL)b;
 - (void)cutFound:(int)n;
@@ -159,6 +160,7 @@
 - (void)letter:(int)c;
 - (Value)split:(Value)a by:(Value)b;
 - (MutableArray<int> *)order:(Value)keys;
+- (BOOL)few:(Value)keys into:(MutableArray<int> *)order;
 - (int)ordered:(Value)keys;
 - (void)cutPlaces:(int)n;
 - (int)runOf:(Value)keys;
@@ -219,6 +221,8 @@
 - (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k;
 - (Value)one:(int)n of:(Value)v env:(int)env;
 + (int)compare:(int)op of:(Value)a and:(Value)b;
++ (Value)quick:(Node)d left:(Node)l right:(Node)r of:(Value)v;
+- (Value)row:(int)f of:(int)n from:(Value)start by:(double)by first:(int)first step:(int)step env:(int)env;
 - (int)then:(Then)t;
 - (int)push:(Env)e;
 - (int)up:(int)env by:(int)n;
