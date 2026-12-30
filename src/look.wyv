@@ -280,23 +280,20 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     if (c == '-' || (c >= '0' && c <= '9')) { return [Look exactNumber:b from:i count:n]; }
     if (c == 't' || c == 'f' || c == 'n') { return [Look value:b from:i count:n deep:deep]; }
     if (c != '[' && c != '{') { return n + 1; }
-    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']'; UInt32 starts[64] = {0}, ends[64] = {0}; UInteger many = 0; UInt64 seen = 0;
+    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']'; UInt64 keys[64] = {0}, seen[4] = {0}; UInteger many = 0;
     i += 1;
     if (i < n && b[i] == close) { return i + 1; }
     for (;;) {
         if (pairs) {
             if (i >= n || b[i] != '"' || many == 64) { return n + 1; }
             UInteger from = i + 1; i = [Look exactString:b from:from count:n]; if (i >= n) { return n + 1; }
-            // a key that comes twice is written once
-            UInteger size = i - 1 - from; UInt64 bit = (UInt64)1 << ((size * 8 + (UInteger)b[from] + (UInteger)b[i - 2] * 3) & 63);
-            if ((seen & bit) != 0) {
-                for (UInteger k = 0; k < many; k++) {
-                    UInteger other = (UInteger)starts[k]; if ((UInteger)ends[k] - other != size) { continue; }
-                    UInteger j = 0; while (j < size && b[other + j] == b[from + j]) { j += 1; }
-                    if (j == size) { return n + 1; }
-                }
-            }
-            seen |= bit; starts[many] = (UInt32)from; ends[many] = (UInt32)(i - 1); many += 1;
+            // A key that comes twice is written once. Two keys with the same number are most likely the same one: `read:` finds out.
+            UInt64 number = (UInt64)(i - from);
+            for (UInteger k = from; k < i - 1; k++) { number = (number << 9 | number >> 55) ^ (UInt64)b[k]; }
+            UInt64 mixed = ((number ^ number >> 32) & 0xFFFFFFFF) * 0x9E3779B1 >> 24;
+            UInteger part = (UInteger)(mixed >> 6 & 3); UInt64 bit = (UInt64)1 << (mixed & 63);
+            if ((seen[part] & bit) != 0) { for (UInteger k = 0; k < many; k++) { if (keys[k] == number) { return n + 1; } } }
+            seen[part] |= bit; keys[many] = number; many += 1;
             if (b[i] != ':') { return n + 1; }
             i += 1;
         }
