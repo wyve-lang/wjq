@@ -2,9 +2,9 @@
 
 The [jq](https://github.com/jqlang/jq) language, written in [Wyve](https://github.com/wyve-lang/wyve).
 
-It passes 846 of the 860 tests of jq 1.8.2 (`tests/*.test` of jq). jq 1.8.2 itself, run the same way, passes 846, too: 12 of the others are about modules, 2 want a certain `PAGER`.
+It passes 857 of the 860 tests of jq 1.8.2 (`tests/*.test` of jq), modules included.
 
-Not there: modules (`import`, `include`, `modulemeta`), colours, `--seq`, `--raw-output0`, and a time zone in `strptime` is read but not used.
+Not there: colours, `--seq`, `--raw-output0`, and a time zone in `strptime` is read but not used.
 
 ```
 echo '{"a":[1,2,3]}' | ./wjq -c '.a | map(. * 2)'
@@ -13,7 +13,7 @@ echo '{"a":[1,2,3]}' | ./wjq -c '.a | map(. * 2)'
 
 ## Build
 
-It needs a Wyve that is newer than 0.4.0: the `develop` branch. The fast form takes about a minute; `--quick` is there for trying things out.
+It needs a Wyve that is newer than 0.4.0: the `develop` branch. The fast form takes about 12 seconds; `--quick` is there for trying things out.
 
 ```
 wyvec exe wjq.wyv -o wjq
@@ -25,7 +25,9 @@ wyvec exe wjq.wyv -o wjq
 
 - A filter becomes a tree of nodes in which names are already resolved.
 - `eval` gives each result to what comes next. Whatever always has exactly one result is worked out by `one`, without that.
-- A value is 16 bytes. Strings, arrays and objects lie in a few long arrays that only grow, and are appended to in place when nobody has gone on from an older state. Memory is given back when the program ends.
+- A value is 16 bytes. Strings, arrays and objects lie in a few long arrays that only grow, and are appended to in place when nobody has gone on from an older state.
+- Files are read in pieces of 256 KB, and what is made for one input is given back before the next, so lines of JSON take about 3 MB, however many there are.
+- When a filter only looks at some of the fields of its input, only these become values. The rest is still checked.
 
 ## Test
 
@@ -33,6 +35,7 @@ wyvec exe wjq.wyv -o wjq
 python3 tests/compare.py                     # small filters, against the jq that is installed
 python3 tests/compare.py tests/errors.txt    # what is said when something is wrong
 python3 tests/suite.py ./wjq                 # jq's own tests
+python3 tests/pieces.py ./wjq                # large, broken and odd input
 ```
 
 ## License

@@ -1,0 +1,285 @@
+#import "types.wyv"
+#import "regex.wyv"
+#import "machine.wyv"
+
+// Files are read in pieces, so that much input takes little memory.
+@interface POSIX : CLibrary
+@symbol("open") + (int)open:(String *)path flags:(int)flags;
+@symbol("read") @bounds(buffer: count) + (Int64)file:(int)file read:(Byte *)buffer count:(UInteger)count;
+@symbol("close") + (int)close:(int)file;
+@end
+
+// Many filters look at a few fields of each input. What else is in it only has to be JSON, and is passed over.
+
+@implementation Machine (Lazy)
++ (int)blank:(Array<Byte> *)b from:(int)i to:(int)end { while (i < end && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t' || b[i] == '\r')) { i += 1; } return i; }
+// The place after the string that begins before `i`, or -1 if it is none, or one that is read letter by letter.
++ (int)overString:(Array<Byte> *)b from:(int)i to:(int)end
+{
+    while (i < end && b[i] != '"' && b[i] != '\\' && b[i] >= 32) { i += 1; }
+    while (i < end && b[i] == '\\') {
+        int e = i + 1 < end ? (int)b[i + 1] : 0; i += 2;
+        if (e == 'u') { if (i + 1 < end && ((int)b[i] | 32) == 'd' && b[i + 1] >= '8') { return -1; } for (int j = 0; j < 4; j++) { int c = i < end ? (int)b[i] | 32 : 0; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { return -1; } i += 1; } }
+        else if (e != '"' && e != '\\' && e != '/' && e != 'n' && e != 't' && e != 'r' && e != 'b' && e != 'f') { return -1; }
+        while (i < end && b[i] != '"' && b[i] != '\\' && b[i] >= 32) { i += 1; }
+    }
+    return i < end && b[i] == '"' ? i + 1 : -1;
+}
+// The place after the value at `i`, or -1 for all that is not plainly JSON: then `read:` goes over it again and says what is wrong.
++ (int)over:(Array<Byte> *)b from:(int)i to:(int)end deep:(int)deep
+{
+    i = [Machine blank:b from:i to:end];
+    if (i >= end || deep > 1000) { return -1; }
+    Byte c = b[i];
+    if (c == '"') { return [Machine overString:b from:i + 1 to:end]; }
+    if (c == '-' || (c >= '0' && c <= '9')) {
+        if (c == '-') { i += 1; }
+        int first = i;
+        while (i < end && b[i] >= '0' && b[i] <= '9') { i += 1; }
+        if (i == first) { return -1; }
+        if (i < end && b[i] == '.') { i += 1; first = i; while (i < end && b[i] >= '0' && b[i] <= '9') { i += 1; } if (i == first) { return -1; } }
+        if (i < end && (b[i] == 'e' || b[i] == 'E')) {
+            i += 1; if (i < end && (b[i] == '-' || b[i] == '+')) { i += 1; }
+            first = i; while (i < end && b[i] >= '0' && b[i] <= '9') { i += 1; } if (i == first) { return -1; }
+        }
+        return i;
+    }
+    if (c == 't') { return i + 4 <= end && b[i + 1] == 'r' && b[i + 2] == 'u' && b[i + 3] == 'e' ? i + 4 : -1; }
+    if (c == 'f') { return i + 5 <= end && b[i + 1] == 'a' && b[i + 2] == 'l' && b[i + 3] == 's' && b[i + 4] == 'e' ? i + 5 : -1; }
+    if (c == 'n') { return i + 4 <= end && b[i + 1] == 'u' && b[i + 2] == 'l' && b[i + 3] == 'l' ? i + 4 : -1; }
+    if (c != '[' && c != '{') { return -1; }
+    BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']';
+    i += 1; i = [Machine blank:b from:i to:end];
+    if (i < end && b[i] == close) { return i + 1; }
+    for (;;) {
+        if (pairs) {
+            i = [Machine blank:b from:i to:end];
+            if (i >= end || b[i] != '"') { return -1; }
+            i = [Machine overString:b from:i + 1 to:end]; if (i < 0) { return -1; }
+            i = [Machine blank:b from:i to:end];
+            if (i >= end || b[i] != ':') { return -1; }
+            i += 1;
+        }
+        i = [Machine over:b from:i to:end deep:deep + 1]; if (i < 0) { return -1; }
+        i = [Machine blank:b from:i to:end];
+        if (i >= end) { return -1; }
+        if (b[i] == close) { return i + 1; }
+        if (b[i] != ',') { return -1; }
+        i += 1;
+    }
+    return -1;
+}
+// What `n` does with the input: 0 if it may look at all of it, 1 if only at the keys in `wanted`, 2 if it may also give it on as its
+// result. Where this is not sure the answer is 0.
+- (int)usesOf:(int)n deep:(int)deep
+{
+    if (deep > 40 || n < 0) { return 0; }
+    Node d = self.nodes[n];
+    switch (d.op) {
+        case OIdentity: return 2;
+        case OConst: case OEmpty: case OVariable: return 1;
+        case OClosure: return self.passedOn;
+        case OField: {
+            Node a = self.nodes[d.a], key = self.nodes[d.b];
+            if (key.op == OConst && key.v.kind == VString) {
+                int u = [self usesOf:d.a deep:deep + 1]; if (u != 2) { return u; }
+                if (a.op != OIdentity) { return 0; }
+                [self.wanted addObject:key.v]; return 1;
+            }
+            return 0;
+        }
+        case OPipe: { int u = [self usesOf:d.a deep:deep + 1]; return u == 2 ? [self usesOf:d.b deep:deep + 1] : u; }
+        case OComma: case OAlternative: { int u = [self usesOf:d.a deep:deep + 1], w = u == 0 ? 0 : [self usesOf:d.b deep:deep + 1]; return w == 0 ? 0 : MAX(u, w); }
+        case OAnd: case OOr: return [self usesOf:d.a deep:deep + 1] != 0 && [self usesOf:d.b deep:deep + 1] != 0 ? 1 : 0;
+        case OBinary: return [self usesOf:d.a deep:deep + 1] == 1 && [self usesOf:d.b deep:deep + 1] == 1 ? 1 : 0;
+        case ONegate: case OCollect: case OIterate: return [self usesOf:d.a deep:deep + 1] == 1 ? 1 : 0;
+        case OIf: {
+            if ([self usesOf:d.a deep:deep + 1] == 0) { return 0; }
+            int u = [self usesOf:d.b deep:deep + 1], w = u == 0 ? 0 : [self usesOf:d.c deep:deep + 1]; return w == 0 ? 0 : MAX(u, w);
+        }
+        case OObject:
+            for (int i = 0; i < 2 * d.c; i++) { if ([self usesOf:self.kids[d.b + i] deep:deep + 1] != 1) { return 0; } }
+            return 1;
+        case ORange:
+            for (int i = 0; i < d.c; i++) { if ([self usesOf:self.kids[d.b + i] deep:deep + 1] != 1) { return 0; } }
+            return 1;
+        case OCall: {
+            Function f = self.functions[d.a]; int before = self.passedOn, most = 1;
+            for (int i = 0; i < d.c; i++) {
+                int u = [self usesOf:self.kids[d.b + i] deep:deep + 1];
+                if (u == 0 || (u == 2 && (f.dollars >> i & 1) != 0)) { return 0; }
+                most = MAX(most, u);
+            }
+            self.passedOn = MAX(before, most);
+            int u = [self usesOf:f.body deep:deep + 1]; self.passedOn = before; return u;
+        }
+        default: return 0;
+    }
+}
+// How the inputs are read: 0 as they are, 1 only what is wanted of each, 2 only that of what is in each.
+- (int)lookAhead
+{
+    self.passedOn = 1;
+    if ([self usesOf:self.argument deep:0] == 1) { return 1; }
+    [self.wanted removeAllObjects]; self.passedOn = 1;
+    Node d = self.nodes[self.argument];
+    if (d.op == OPipe && self.nodes[d.a].op == OIterate && self.nodes[self.nodes[d.a].a].op == OIdentity && [self usesOf:d.b deep:0] == 1) { return 2; }
+    [self.wanted removeAllObjects]; return 0;
+}
+// The next value, with those pairs only that are wanted if it is an object.
+- (Value)readWanted
+{
+    [self skip];
+    int start = self.inputAt, end = self.inputEnd, i = start + 1;
+    if (start >= end || self.bytes[start] != '{') { return [self read:1]; }
+    Value o = {VObject, 0, 0};
+    for (;;) {
+        i = [Machine blank:self.bytes from:i to:end];
+        if (i >= end || self.bytes[i] != '"') { break; }
+        int key = i + 1, past = [Machine overString:self.bytes from:key to:end]; if (past < 0) { break; }
+        i = past; i = [Machine blank:self.bytes from:i to:end];
+        if (i >= end || self.bytes[i] != ':') { break; }
+        i += 1;
+        // a key with an escape in it is another one only after it is read
+        int found = -1, size = past - 1 - key; BOOL odd = NO;
+        for (int j = key; j < past - 1; j++) { if (self.bytes[j] == '\\') { odd = YES; } }
+        if (odd) { break; }
+        for (int j = 0; j < (int)self.wanted.count && found < 0; j++) { if ([self same:self.wanted[j] as:(Value){VString, size, key}]) { found = j; } }
+        if (found >= 0) {
+            self.inputAt = i; Value v = [self read:1]; if (self.state != 0) { break; }
+            o = [self put:v key:(Value){VString, size, key} in:o]; i = self.inputAt;
+        } else { i = [Machine over:self.bytes from:i to:end deep:1]; if (i < 0) { break; } }
+        i = [Machine blank:self.bytes from:i to:end];
+        if (i >= end) { break; }
+        if (self.bytes[i] == '}') { self.inputAt = i + 1; return o; }
+        if (self.bytes[i] != ',') { break; }
+        i += 1;
+    }
+    // it is empty, or odd, or no JSON at all
+    self.state = 0; self.inputAt = start; return [self read:0];
+}
+// At least so much more of the input behind what is there, unless it ends. NO if a file cannot be read.
+- (BOOL)fill:(int)least from:(Array<String *> *)files
+{
+    Byte buffer[65536]; int got = 0;
+    while (got < least && !self.ended) {
+        if (self.file < 0) {
+            if (self.nextFile >= (int)files.count) { self.ended = YES; break; }
+            self.file = [POSIX open:files[self.nextFile] flags:0]; self.nextFile += 1;
+            if (self.file < 0) { return NO; }
+            [self.fileAt addObject:(int)self.bytes.count]; [self.linesBefore addObject:self.allLines];
+        }
+        Int64 n = [POSIX file:self.file read:buffer count:65536];
+        if (n < 0) { return NO; }
+        if (n == 0) { if (self.file > 0) { [POSIX close:self.file]; } self.file = -1; continue; }
+        int lines = 0;
+        if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } }
+        else { for (int i = 0; i < (int)n; i++) { [self.bytes addObject:buffer[i]]; lines += buffer[i] == '\n' ? 1 : 0; } }
+        self.allLines += lines;
+        got += (int)n;
+    }
+    self.inputEnd = (int)self.bytes.count; self.bytesKept = self.inputEnd;
+    return YES;
+}
++ (int)lines:(Array<Byte> *)b from:(int)from to:(int)to
+{
+    int n = 0;
+    for (int i = from; i < to; i++) { n += b[i] == '\n' ? 1 : 0; }
+    return n;
+}
+// How many lines of its file jq has read when it has the input that was read last: up to the end of the line that it ends in.
+- (int)line
+{
+    int at = self.byLine && self.inputAt > self.inputStart ? self.inputAt - 1 : self.inputAt;
+    if (self.linesAt > at) { return self.lines; }
+    while (self.filesPassed < (int)self.fileAt.count && (self.fileAt[self.filesPassed] < at || self.filesPassed == 0)) {
+        int from = self.fileAt[self.filesPassed];
+        self.linesAt = MAX(from, self.inputStart); self.lines = from >= self.inputStart ? 0 : self.goneLines - self.linesBefore[self.filesPassed]; self.filesPassed += 1;
+    }
+    self.lines += [Machine lines:self.bytes from:self.linesAt to:at]; self.linesAt = at;
+    int end = self.filesPassed < (int)self.fileAt.count ? self.fileAt[self.filesPassed] : self.inputEnd, i = MAX(at, self.noLineTo);
+    while (i < end && self.bytes[i] != '\n') { i += 1; }
+    if (i < end) { self.lines += 1; self.linesAt = i + 1; return self.lines; }
+    self.noLineTo = i;
+    return self.ended || end != self.inputEnd || end - at > 65536 ? self.lines : self.lines + 1;
+}
+- (String *)place
+{
+    if (self.fileAt.count == 0 || self.inputAt == self.inputStart) { return @"<unknown>"; }
+    int line = [self line];
+    return [String stringWithFormat:@"%@:%d", self.fileNames.count == 0 ? @"<stdin>" : self.fileNames[self.filesPassed - 1], line];
+}
+// What was read of the input goes, and what is left of it moves to where it began.
+- (void)shift
+{
+    int from = self.inputAt, n = self.inputEnd - from, to = self.inputStart;
+    if (from == to) { return; }
+    int lines = self.allLines - [Machine lines:self.bytes from:from to:self.inputEnd], last = from;
+    while (last > to && self.bytes[last - 1] != '\n') { last -= 1; }
+    int column = lines > self.goneLines ? 0 : self.goneColumns;
+    for (int i = last; i < from; i++) { if (((int)self.bytes[i] & 0xC0) != 0x80) { column += 1; } }
+    self.goneLines = lines; self.goneColumns = column;
+    for (int i = 0; i < n; i++) { self.bytes[to + i] = self.bytes[from + i]; }
+    [self.bytes removeObjectsInRange:MakeRange((UInteger)(to + n), self.bytes.count - (UInteger)(to + n))];
+    self.inputAt = to; self.inputEnd = to + n; self.bytesKept = to + n; self.noLineTo = to; self.linesAt = to;
+    if (self.filesPassed > 0) { self.lines = lines - self.linesBefore[self.filesPassed - 1]; }
+    for (UInteger i = 0; i < self.fileAt.count; i++) { self.fileAt[i] -= from - to; }
+}
+- (Value)readAs:(int)how
+{
+    if (how == 0) { return [self read:0]; }
+    if (how == 1) { return [self readWanted]; }
+    [self skip];
+    int start = self.inputAt, end = self.inputEnd, from = (int)self.found.count;
+    if (start < end && self.bytes[start] == '[') {
+        self.inputAt = start + 1;
+        for (;;) {
+            Value v = [self readWanted]; if (self.state != 0) { break; }
+            [self.found addObject:v]; [self skip];
+            if (self.inputAt >= end) { break; }
+            Byte d = self.bytes[self.inputAt]; self.inputAt += 1;
+            if (d == ']') { return [self array:from]; }
+            if (d != ',') { break; }
+        }
+        [self cutFound:from]; self.state = 0; self.inputAt = start;
+    }
+    return [self read:0];
+}
+// The filter for each input. The program ends with what this gives.
+- (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput
+{
+    int code = 0; Value none = {VNone, 0, 0}; BOOL once = null || slurp;
+    for (;;) {
+        Value v = {VNull, 0, 0};
+        if (!null) {
+            if (rawInput && slurp) { v = (Value){VString, self.inputEnd - self.inputAt, self.inputAt}; self.inputAt = self.inputEnd; }
+            else if (slurp) { v = (Value){VArray, 0, 0}; for (;;) { [self skip]; if (self.inputAt >= self.inputEnd || self.state != 0) { break; } Value x = [self read:0]; v = [self append:v item:x]; } }
+            else if (rawInput) { if (self.inputAt >= self.inputEnd) { break; } int i = self.inputAt; while (i < self.inputEnd && self.bytes[i] != '\n') { i += 1; } v = (Value){VString, i - self.inputAt, self.inputAt}; self.inputAt = i + 1; }
+            else {
+                BOOL over = NO;
+                for (;;) {
+                    [self skip]; int before = self.inputAt;
+                    if (before < self.inputEnd) { if (self.whole) { v = [self readAs:how]; } else { @autoreleasepool { v = [self readAs:how]; } } if (self.ended || (self.state == 0 && self.inputAt < self.inputEnd)) { break; } }
+                    else if (self.ended) { over = YES; break; }
+                    // it may go on in the next piece. One that is longer than a piece is read in one go.
+                    self.state = 0; self.inputAt = before; [self cutFound:0]; [self forget]; BOOL large = before == self.inputStart && before < self.inputEnd;
+                    [self shift]; self.whole = large; if (![self fill:large ? 2147483647 : 262144 from:files]) { [self complain:@"wjq: error: Could not read the input\n"]; self.stopped = YES; return 2; }
+                }
+                if (over) { break; }
+            }
+            if (self.state != 0) { self.state = 0; String *why = [self whatIsWrongFrom:self.inputStart to:self.inputEnd]; [self complain:[String stringWithFormat:@"wjq: parse error: %@\n", why.length > 0 ? why : [self plain:self.wrong]]]; self.stopped = YES; return 5; }
+        }
+        [self eval:self.argument of:v at:none env:env then:print];
+        if (self.state == 5) { self.stopped = YES; return self.code; }
+        if (self.state == 1) {
+            if (self.wrong.kind == VString) { [self complain:[String stringWithFormat:@"wjq: error (at %@): %@\n", [self place], [self plain:self.wrong]]]; }
+            else { Value s = [self json:self.wrong]; [self complain:[String stringWithFormat:@"wjq: error (at %@) (not a string): %@\n", [self place], [self plain:s]]]; }
+            code = 5;
+        } else { code = 0; }
+        self.state = 0;
+        if (once) { break; }
+        [self forget];
+    }
+    return code;
+}
+@end

@@ -15,6 +15,16 @@
 + (int)place:(Value)v { return v.kind == VString || v.kind == VArray || v.kind == VObject ? (int)v.x : 0; }
 - (Value)number:(double)x { return (Value){VNumber, 0, x}; }
 - (Value)truth:(BOOL)b { return (Value){b ? VTrue : VFalse, 0, 0}; }
+// Between two inputs nothing is left of the last one, so its memory is there for the next.
+- (void)keep { self.cellsKept = (int)self.cells.count; self.slotsKept = (int)self.slots.count; self.bytesKept = (int)self.bytes.count; }
+- (void)forget
+{
+    [self.cells removeObjectsInRange:MakeRange((UInteger)self.cellsKept, self.cells.count - (UInteger)self.cellsKept)];
+    [self.slots removeObjectsInRange:MakeRange((UInteger)self.slotsKept, self.slots.count - (UInteger)self.slotsKept)];
+    [self.bytes removeObjectsInRange:MakeRange((UInteger)self.bytesKept, self.bytes.count - (UInteger)self.bytesKept)];
+    // what is remembered of texts that may be gone
+    self.pattern = (Value){VNone, 0, 0}; self.patternFlags = (Value){VNone, 0, 0}; self.plainFrom = 0; self.plainTo = 0; self.surroundings = (Value){VNull, 0, 0};
+}
 - (void)cutFound:(int)n { [self.found removeObjectsInRange:MakeRange((UInteger)n, self.found.count - (UInteger)n)]; }
 - (void)cutOut:(int)n { [self.out removeObjectsInRange:MakeRange((UInteger)n, self.out.count - (UInteger)n)]; }
 - (void)cutScopes:(int)n { [self.scopes removeObjectsInRange:MakeRange((UInteger)n, self.scopes.count - (UInteger)n)]; }
@@ -81,19 +91,20 @@
         int start = (int)self.slots.count;
         for (int i = 0; i < size; i++) { [self.slots addObject:0]; }
         for (int i = 0; i < self.cells[at - 1].len / 2; i++) {
-            UInteger h = [self hash:self.cells[at + 2 * i]] % (UInteger)size;
-            while (self.slots[start + (int)h] != 0) { h = (h + 1) % (UInteger)size; }
+            UInteger h = [self hash:self.cells[at + 2 * i]] & (UInteger)(size - 1);   // `size` is a power of two
+            while (self.slots[start + (int)h] != 0) { h = (h + 1) & (UInteger)(size - 1); }
             self.slots[start + (int)h] = i + 1;
         }
         index = (Value){size, 0, start};
         self.cells[at - 2] = index;
+        if (at <= self.cellsKept) { self.slotsKept = (int)self.slots.count; }     // that of an object which stays has to stay
     }
-    UInteger size = (UInteger)index.kind, h = [self hash:key] % size; int start = (int)index.x;
+    UInteger size = (UInteger)index.kind, h = [self hash:key] & (size - 1); int start = (int)index.x;
     for (;;) {
         int i = self.slots[start + (int)h];
         if (i == 0) { return -1; }
         if (i <= o.len && [self same:self.cells[at + 2 * (i - 1)] as:key]) { return i - 1; }
-        h = (h + 1) % size;
+        h = (h + 1) & (size - 1);
     }
     return -1;
 }
@@ -102,9 +113,11 @@
 {
     int at = (int)o.x, i = o.len > 0 ? [self find:key in:o] : -1;
     if (i >= 0) {
-        int to = [self room:self.cells[at - 1].kind];
-        for (int j = 0; j < 2 * o.len; j++) { self.cells[to + j] = self.cells[at + j]; }
-        self.cells[to + 2 * i + 1] = v; self.cells[to - 1].len = 2 * o.len;
+        // as large as it has to be, and written once
+        int n = 2 * o.len;
+        [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){n, n, 0}];
+        int to = (int)self.cells.count;
+        for (int j = 0; j < n; j++) { Value x = self.cells[at + j]; if (j == 2 * i + 1) { x = v; } [self.cells addObject:x]; }
         return (Value){VObject, o.len, to};
     }
     int to = at;
@@ -112,8 +125,8 @@
         to = [self room:o.len < 4 ? 8 : 4 * o.len];
         for (int j = 0; j < 2 * o.len; j++) { self.cells[to + j] = self.cells[at + j]; }
     } else if (self.cells[at - 2].kind != 0) {
-        UInteger size = (UInteger)self.cells[at - 2].kind, h = [self hash:key] % size; int start = (int)self.cells[at - 2].x;
-        while (self.slots[start + (int)h] != 0) { h = (h + 1) % size; }
+        UInteger size = (UInteger)self.cells[at - 2].kind, h = [self hash:key] & (size - 1); int start = (int)self.cells[at - 2].x;
+        while (self.slots[start + (int)h] != 0) { h = (h + 1) & (size - 1); }
         self.slots[start + (int)h] = o.len + 1;
     }
     self.cells[to + 2 * o.len] = key; self.cells[to + 2 * o.len + 1] = v; self.cells[to - 1].len = 2 * o.len + 2;

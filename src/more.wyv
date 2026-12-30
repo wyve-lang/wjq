@@ -529,10 +529,14 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
         }
         case NDebug: { Value s = [self json:v]; [self complain:[String stringWithFormat:@"[\"DEBUG:\",%@]\n", [self plain:s]]]; return v; }
         case NStderr: { Value s = v.kind == VString ? v : [self json:v]; [self complain:[self plain:s]]; return v; }
-        case NInputLine: return [self number:0];
-        case NNothing: case NNothingElse: return null;
+        case NInputLine: return [self number:self.fileAt.count == 0 || self.inputAt == self.inputStart ? 0 : [self line]];
+        case NNothing:
+            if (self.fileAt.count == 0 || self.inputAt == self.inputStart || self.fileNames.count == 0) { return null; }
+            [self line]; return [self text:self.fileNames[self.filesPassed - 1]];
+        case NNothingElse: return null;
         case NHasDecimals: case NHasLiterals: return [self truth:YES];
-        case NSearchList: return (Value){VArray, 0, 0};
+        case NSearchList: return [self searched];
+        case NModuleMeta: return [self metaOf:v];
         default: return [self format:f of:v];
     }
 }

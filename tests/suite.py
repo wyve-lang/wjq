@@ -6,6 +6,10 @@ prog=sys.argv[1]; v="-v" in sys.argv; D=Path(__file__).resolve().parent/"upstrea
 D.mkdir(exist_ok=True)
 for f in "jq man onig optional base64 uri".split():
     if not (D/f"{f}.test").exists(): subprocess.run(["curl","-fsSL","-o",str(D/f"{f}.test"),f"https://raw.githubusercontent.com/jqlang/jq/jq-1.8.2/tests/{f}.test"],check=True)
+MODULES="a.jq b/b.jq c/c.jq c/d.jq cycle_a.jq cycle_b.jq cycle_self.jq data.json lib/jq/e/e.jq lib/jq/f.jq shadow1.jq shadow2.jq syntaxerror/syntaxerror.jq test_bind_order.jq test_bind_order0.jq test_bind_order1.jq test_bind_order2.jq".split()
+for f in MODULES:
+    to=D/"modules"/f; to.parent.mkdir(parents=True,exist_ok=True)
+    if not to.exists(): subprocess.run(["curl","-fsSL","-o",str(to),f"https://raw.githubusercontent.com/jqlang/jq/jq-1.8.2/tests/modules/{f}"],check=True)
 def cases(f):
     out=[]; lines=f.read_text(encoding="utf-8",errors="surrogateescape").split("\n"); i=0
     while i<len(lines):
@@ -31,7 +35,7 @@ def norm(s):
     except Exception: return ("?",s)
 def one(c):
     f,n,kind,p,inp,want=c
-    try: r=subprocess.run([prog,"-c","-L",str(D),"--",p] if prog.endswith("jq") and not prog.endswith("wjq") else [prog,"-c","--",p],input=inp.encode("utf-8","surrogateescape"),capture_output=True,timeout=20)
+    try: r=subprocess.run([prog,"-c","-L",str(D/"modules"),"--",p],input=inp.encode("utf-8","surrogateescape"),capture_output=True,timeout=20)
     except subprocess.TimeoutExpired: return c,"timeout","",""
     got=[x for x in r.stdout.decode("utf-8","replace").split("\n") if x]
     if kind=="fail": ok=r.returncode==3

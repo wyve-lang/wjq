@@ -1,7 +1,7 @@
 #import "types.wyv"
 #import "regex.wyv"
 
-// What works a filter out. Each part has its own file: values, text, parser, run, more.
+// What works a filter out. Each part has its own file: values, text, parser, run, more, modules, lazy.
 @interface Machine : Struct
 @property MutableArray<Byte> *bytes;
 @property MutableArray<Value> *cells;
@@ -31,6 +31,18 @@
 @property BOOL joined;
 @property int inputAt;                       // the input that is left, in `bytes`
 @property int inputEnd;
+@property int inputStart;
+@property int linesAt;                       // up to where the lines of the file were counted, and how many there were
+@property int lines;
+@property int allLines;                      // of all that was read
+@property MutableArray<int> *linesBefore;    // how many there were when each file began
+@property BOOL whole;                        // an input is so large that all is read at once: what is made on the way is not cleared up in between
+@property BOOL stopped;                      // nothing more is to be read
+@property int noLineTo;                      // no line ends from `linesAt` up to here
+@property MutableArray<int> *fileAt;         // where in `bytes` each file begins, how many of these were passed, and what they are called
+@property int filesPassed;
+@property MutableArray<String *> *fileNames;
+@property BOOL byLine;                       // the inputs are lines
 @property BOOL broken;                       // the filter cannot be read
 @property int argument;                      // the node of the whole filter
 @property Value third;                       // the third argument of a function that has three
@@ -49,6 +61,22 @@
 @property Value pattern;
 @property Value patternFlags;
 @property Value surroundings;                // $ENV
+@property Value libs;                        // where modules are looked for, if the command line says so
+@property Value origin;                      // the folder of the module that is read
+@property Value meta;                        // what `module {…};` said, and what is imported, for `modulemeta`
+@property Value deps;
+@property BOOL onlyMeta;
+@property int opened;
+@property int cellsKept;                     // where the filter's own values end: what comes after goes when an input is done with
+@property int slotsKept;
+@property int bytesKept;
+@property MutableArray<Value> *wanted;        // the keys of an input that the filter looks at, if it looks at nothing else
+@property int file;                          // what is read from, -1 between two files
+@property int nextFile;
+@property BOOL ended;                        // nothing more comes
+@property int goneLines;                     // the lines that were given back already, and how far into the next one that was
+@property int goneColumns;
+@property int passedOn;                      // the most that an argument of a function was in `usesOf`
 @end
 
 @interface Machine (Values)
@@ -58,6 +86,8 @@
 - (Value)number:(double)x;
 - (Value)truth:(BOOL)b;
 - (void)cutFound:(int)n;
+- (void)keep;
+- (void)forget;
 - (void)cutOut:(int)n;
 - (void)cutScopes:(int)n;
 - (int)room:(int)n;
@@ -94,6 +124,7 @@
 - (void)quote:(Value)s;
 - (void)spell:(double)x;
 - (void)write:(Value)v indent:(int)indent;
+- (void)writeAll:(Value)v indent:(int)indent;
 - (Value)json:(Value)v;
 - (void)skip;
 - (Value)read:(int)deep;
@@ -106,6 +137,7 @@
 - (MutableArray<int> *)order:(Value)keys;
 - (int)ordered:(Value)keys;
 - (void)cutPlaces:(int)n;
+- (int)runOf:(Value)keys;
 - (Value)sort:(Value)a by:(Value)keys;
 - (void)flush;
 - (Value)inOrder:(Value)v;
@@ -147,6 +179,7 @@
 - (BOOL)at:(Byte)c but:(Byte)d;
 - (int)bracket:(int)a;
 - (int)oneArgument:(int)a;
+- (int)perhaps:(int)a;
 - (int)condition;
 - (int)pairs;
 - (int)operatorsInPair;
@@ -214,4 +247,34 @@
 - (int)week:(Value)v year:(BOOL)year;
 - (void)write:(Value)v date:(Value)format;
 - (Value)lettersOf:(MutableArray<Byte> *)raw;
+@end
+
+@interface Machine (Modules)
+- (BOOL)heading;
+- (void)import:(BOOL)named;
+- (Value)settled:(int)n;
+- (Value)metaIn:(String *)what;
+- (String *)resolve:(Value)path ending:(String *)ending in:(Value)search;
+- (int)open:(String *)path as:(Value)prefix;
+- (void)data:(String *)path as:(Value)name;
+- (Value)metaOf:(Value)name;
+- (Value)searched;
+- (void)atHome;
+- (void)look:(String *)dir;
+@end
+
+@interface Machine (Lazy)
++ (int)blank:(Array<Byte> *)b from:(int)i to:(int)end;
++ (int)over:(Array<Byte> *)b from:(int)i to:(int)end deep:(int)deep;
++ (int)overString:(Array<Byte> *)b from:(int)i to:(int)end;
+- (int)usesOf:(int)n deep:(int)deep;
+- (int)lookAhead;
+- (Value)readWanted;
+- (Value)readAs:(int)how;
+- (BOOL)fill:(int)least from:(Array<String *> *)files;
+- (void)shift;
++ (int)lines:(Array<Byte> *)b from:(int)from to:(int)to;
+- (int)line;
+- (String *)place;
+- (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
 @end

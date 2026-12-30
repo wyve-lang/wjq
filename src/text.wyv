@@ -33,8 +33,10 @@
 - (void)flush
 {
     if (self.out.count == 0) { return; }
-    MutableArray<Byte> *all = self.out;
-    Print(@"%@", [String stringWithBytes:all length:all.count]);
+    @autoreleasepool {
+        MutableArray<Byte> *all = self.out;
+        Print(@"%@", [String stringWithBytes:all length:all.count]);
+    }
     [self.out removeAllObjects];
 }
 - (void)quote:(Value)s
@@ -125,7 +127,20 @@
     for (int i = 0; i < v.len; i++) { Value key = [self slot:keys at:i], x = [self get:key of:v]; o = [self put:x key:key in:o]; }
     return o;
 }
+// A value on its own needs no room to remember what it is in.
 - (void)write:(Value)v indent:(int)indent
+{
+    switch (v.kind) {
+        case VNull: [self say:@"null"]; return;
+        case VFalse: [self say:@"false"]; return;
+        case VTrue: [self say:@"true"]; return;
+        case VNumber: if (v.len > 0) { [self literal:v.len - 1]; } else { [self spell:v.x]; } return;
+        case VString: [self quote:v]; return;
+        default: break;
+    }
+    @autoreleasepool { [self writeAll:v indent:indent]; }
+}
+- (void)writeAll:(Value)v indent:(int)indent
 {
     MutableArray<Value> *open = [MutableArray array];                // what is not at its end yet; `len` is how many are left
     int level = 0;
@@ -220,9 +235,10 @@
             case 'u': {
                 int n = [self hexAt:i]; i += 4;
                 if (n < 0) { return [self fail:@"Invalid escape"]; }
-                if (n >= 0xD800 && n < 0xDC00 && i + 1 < end && self.bytes[i] == '\\' && self.bytes[i + 1] == 'u') {
-                    int m = [self hexAt:i + 2];
-                    if (m >= 0xDC00 && m < 0xE000) { n = 0x10000 + (n - 0xD800) * 1024 + (m - 0xDC00); i += 6; }
+                if (n >= 0xD800 && n < 0xDC00) {
+                    int m = i + 1 < end && self.bytes[i] == '\\' && self.bytes[i + 1] == 'u' ? [self hexAt:i + 2] : -1;
+                    if (m < 0xDC00 || m >= 0xE000) { return [self fail:@"Invalid \\uXXXX\\uXXXX surrogate pair escape"]; }
+                    n = 0x10000 + (n - 0xD800) * 1024 + (m - 0xDC00); i += 6;
                 }
                 [self letter:n >= 0xD800 && n < 0xE000 ? 0xFFFD : n];
                 break;
@@ -320,7 +336,7 @@
 - (String *)whatIsWrongFrom:(int)from to:(int)to
 {
     MutableArray<int> *open = [MutableArray array];                  // 1: an array, 2: an object, 3: a key; 4 and 5: an array and an object with something in it
-    int next = 0, line = 1, column = 0, word = -1; BOOL inString = NO, escaped = NO; String *wrong = @"";      // next: 1 for a value, 2 for a string
+    int next = 0, line = 1 + (from == self.inputStart ? self.goneLines : 0), column = from == self.inputStart ? self.goneColumns : 0, word = -1; BOOL inString = NO, escaped = NO; String *wrong = @"";      // next: 1 for a value, 2 for a string
     int start = 0;
     for (int i = from; i < to && wrong.length == 0; i++) {
         Byte c = self.bytes[i];
@@ -487,9 +503,22 @@
     return first;
 }
 - (void)cutPlaces:(int)n { [self.places removeObjectsInRange:MakeRange((UInteger)n, self.places.count - (UInteger)n)]; }
+// 1 if the keys are in order, -1 if each is below the one before, else 0
+- (int)runOf:(Value)keys
+{
+    int at = (int)keys.x; BOOL up = YES, down = YES;
+    for (int i = 1; i < keys.len && (up || down); i++) {
+        Value p = self.cells[at + i - 1], q = self.cells[at + i];
+        int c = p.kind == VNumber && q.kind == VNumber && (p.x < q.x || p.x > q.x) ? (p.x < q.x ? -1 : 1) : [self compare:p to:q];
+        if (c > 0) { up = NO; } else { down = NO; }
+    }
+    return up ? 1 : down ? -1 : 0;
+}
 - (Value)sort:(Value)a by:(Value)keys
 {
-    int from = (int)self.found.count, at = (int)a.x;
+    int from = (int)self.found.count, at = (int)a.x, run = [self runOf:keys];
+    if (run > 0) { return a; }
+    if (run < 0) { for (int i = keys.len - 1; i >= 0; i--) { [self.found addObject:self.cells[at + i]]; } return [self array:from]; }
     int first = [self ordered:keys];
     for (int i = 0; i < keys.len; i++) { [self.found addObject:self.cells[at + self.places[first + i]]]; }
     [self cutPlaces:first];

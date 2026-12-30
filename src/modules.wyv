@@ -1,0 +1,244 @@
+#import "types.wyv"
+#import "regex.wyv"
+#import "machine.wyv"
+
+// Modules: `import "a" as foo;`, `include "a";` and `import "data" as $d;`. A module is read as if it stood alone, and then its functions are
+// known to who asked for it as `foo::f`, or by their own names. What is in a file of data is a constant.
+
+@implementation Machine (Modules)
+// What a term is that has to be constant.
+- (Value)settled:(int)n
+{
+    Value none = {VNone, 0, 0};
+    if (self.broken) { return none; }
+    Node d = self.nodes[n];
+    if (d.op == OConst) { return d.v; }
+    if (d.op == OCollect) {
+        MutableArray<int> *left = [MutableArray array]; Value all = {VArray, 0, 0};
+        [left addObject:d.a];
+        while (left.count > 0) {
+            Node w = self.nodes[left[left.count - 1]]; int at = left[left.count - 1]; [left removeLastObject];
+            if (w.op == OEmpty) { continue; }
+            if (w.op == OComma) { [left addObject:w.b]; [left addObject:w.a]; continue; }
+            Value v = [self settled:at];
+            if (v.kind == VNone) { return none; }
+            all = [self append:all item:v];
+        }
+        return all;
+    }
+    if (d.op == OObject) {
+        if (d.c == 0) { return (Value){VObject, 0, 0}; }
+        Value o = [self object:d.c];
+        for (int i = 0; i < d.c; i++) {
+            Value key = [self settled:self.kids[d.b + 2 * i]], v = [self settled:self.kids[d.b + 2 * i + 1]];
+            if (key.kind != VString || v.kind == VNone) { return none; }
+            o = [self put:v key:key in:o];
+        }
+        return o;
+    }
+    return none;
+}
+// The object that may come before the `;`
+- (Value)metaIn:(String *)what
+{
+    Value empty = {VObject, 0, 0};
+    [self space];
+    if (self.at < self.end && self.bytes[self.at] == ';') { return empty; }
+    int n = [self term];
+    if (self.broken) { return empty; }
+    Value meta = [self settled:n];
+    if (meta.kind == VNone) { [self stop:@"Module metadata must be constant"]; return empty; }
+    if (meta.kind != VObject) { [self stop:@"Module metadata must be an object"]; return empty; }
+    return meta;
+}
+// `module {…};` and all that is imported. Is there something of the kind?
+- (BOOL)heading
+{
+    BOOL some = NO; int start = self.at;
+    if ([self takeWord:@"module"]) {
+        some = YES; Value meta = [self metaIn:@"module"];
+        if (![self take:@";"]) { [self stop:@"`;` was expected"]; }
+        self.meta = meta;
+    }
+    if (self.broken) { return some; }
+    if (!some) { self.at = start; }
+    for (;;) {
+        BOOL named = [self takeWord:@"import"];
+        if (self.broken || (!named && ![self takeWord:@"include"])) { return some; }
+        some = YES; [self import:named];
+    }
+    return some;
+}
+- (void)import:(BOOL)named
+{
+    [self space];
+    if (self.at >= self.end || self.bytes[self.at] != '"') { [self stop:@"Import path must be constant"]; return; }
+    Value path = [self settled:[self quoted:NToString]], name = {VNone, 0, 0}; BOOL data = NO;
+    if (self.broken) { return; }
+    if (path.kind != VString) { [self stop:@"Import path must be constant"]; return; }
+    if (named) {
+        if (![self takeWord:@"as"]) { [self stop:@"`as` was expected"]; return; }
+        data = [self take:@"$"]; name = [self name];
+    }
+    Value meta = [self metaIn:@"import"];
+    if (![self take:@";"]) { [self stop:@"`;` was expected"]; }
+    if (self.broken) { return; }
+    if (self.onlyMeta) {
+        // for `modulemeta`: what there is to know of it, and nothing is opened
+        Value dep = [self object:meta.len + 3];
+        for (int i = 0; i < meta.len; i++) { dep = [self put:[self slot:meta at:2 * i + 1] key:[self slot:meta at:2 * i] in:dep]; }
+        if (named) { dep = [self put:name key:[self text:@"as"] in:dep]; }
+        dep = [self put:[self truth:data] key:[self text:@"is_data"] in:dep]; dep = [self put:path key:[self text:@"relpath"] in:dep];
+        Value deps = self.deps;
+        self.deps = [self append:deps item:dep];
+        return;
+    }
+    Value search = [self get:[self text:@"search"] of:meta];
+    String *file = [self resolve:path ending:data ? @".json" : @".jq" in:search];
+    if (file.length == 0) { [self stop:[String stringWithFormat:@"module not found: %@", [self plain:path]]]; return; }
+    if (data) { [self data:file as:name]; } else { [self open:file as:name]; }
+}
+- (Value)searched
+{
+    if (self.libs.kind == VArray) { return self.libs; }
+    Value all = {VArray, 0, 0};
+    all = [self append:all item:[self text:@"~/.jq"]]; all = [self append:all item:[self text:@"$ORIGIN/../lib/jq"]]; all = [self append:all item:[self text:@"$ORIGIN/../lib"]];
+    return all;
+}
+// The file that is meant by the name, or nothing. What an import says itself is seen from where the file with it lies.
+- (String *)resolve:(Value)path ending:(String *)ending in:(Value)search
+{
+    String *rel = [self plain:path]; UInteger cut = 0;
+    for (UInteger i = 0; i < rel.length; i++) { if (rel[i] == '/') { cut = i + 1; } }
+    String *last = [rel substringFromIndex:cut];
+    BOOL own = search.kind != VNull;
+    Value all = {VArray, 0, 0}, near = self.origin;
+    if (search.kind == VArray) { all = search; } else if (own) { all = [self append:all item:search]; }
+    else {
+        // where the file with the import lies comes first, and then the places that hold for all
+        Value more = [self searched];
+        all = [self append:all item:[self text:@"."]];
+        for (int i = 0; i < more.len; i++) { Value one = [self slot:more at:i]; all = [self append:all item:one]; }
+    }
+    for (int i = 0; i < all.len; i++) {
+        Value one = [self slot:all at:i];
+        if (one.kind != VString) { continue; }
+        String *dir = [self plain:one];
+        if ([dir hasPrefix:@"$ORIGIN"]) { continue; }
+        if ([dir hasPrefix:@"~"]) {
+            Value home = [self get:[self text:@"HOME"] of:[self environment]];
+            if (home.kind != VString) { continue; }
+            dir = [String stringWithFormat:@"%@%@", [self plain:home], [dir substringFromIndex:1]];
+        } else if ((own || i == 0) && ![dir hasPrefix:@"/"] && self.origin.kind == VString && self.origin.len > 0) { dir = [String stringWithFormat:@"%@/%@", [self plain:near], dir]; }
+        String *flat = [String stringWithFormat:@"%@/%@%@", dir, rel, ending], *deep = [String stringWithFormat:@"%@/%@/%@%@", dir, rel, last, ending];
+        Result<String *> *a = [String stringWithContentsOfFile:flat];
+        if (a.ok) { return flat; }
+        Result<String *> *b = [String stringWithContentsOfFile:deep];
+        if (b.ok) { return deep; }
+    }
+    return @"";
+}
+// Reads the module in this file, and gives its functions names with `prefix::` before them, or their own if there is none. How many there are.
+- (int)open:(String *)path as:(Value)prefix
+{
+    if (self.opened >= 64) { [self stop:[String stringWithFormat:@"circular import of %@", path]]; return 0; }
+    Result<String *> *file = [String stringWithContentsOfFile:path];
+    if (!file.ok) { [self stop:[String stringWithFormat:@"module not found: %@", path]]; return 0; }
+    int at = self.at, end = self.end, base = self.scopeBase, mark = (int)self.scopes.count; Value origin = self.origin;
+    UInteger cut = 0;
+    for (UInteger i = 0; i < path.length; i++) { if (path[i] == '/') { cut = i; } }
+    self.origin = [self text:[path substringToIndex:cut]];
+    Value text = [self text:file.value];
+    self.at = (int)text.x; self.end = (int)text.x + text.len; self.scopeBase = mark; self.opened += 1;
+    [self heading];
+    int own = (int)self.scopes.count;
+    while (!self.broken && [self takeWord:@"def"]) { [self define]; }
+    [self space];
+    if (!self.broken && self.at < self.end) { [self stop:[String stringWithFormat:@"something is left in %@", path]]; }
+    self.opened -= 1; self.origin = origin; self.scopeBase = base;
+    if (self.broken) { return 0; }
+    self.at = at; self.end = end;
+    int n = (int)self.scopes.count - own;
+    // what it imports itself is its own affair
+    for (int i = 0; i < n; i++) {
+        Scope s = self.scopes[own + i];
+        if (prefix.kind == VString) {
+            int start = (int)self.bytes.count;
+            for (int j = 0; j < prefix.len; j++) { Byte c = self.bytes[(int)prefix.x + j]; [self.bytes addObject:c]; }
+            [self.bytes addObject:':']; [self.bytes addObject:':'];
+            for (int j = 0; j < s.arity; j++) { Byte c = self.bytes[s.name + j]; [self.bytes addObject:c]; }
+            s.name = start; s.arity = (int)self.bytes.count - start;
+        }
+        self.scopes[mark + i] = s;
+    }
+    [self cutScopes:mark + n];
+    return n;
+}
+// All that is in a file of JSON, as `$name` and as `$name::name`.
+- (void)data:(String *)path as:(Value)name
+{
+    Result<String *> *file = [String stringWithContentsOfFile:path];
+    if (!file.ok) { [self stop:[String stringWithFormat:@"module not found: %@", path]]; return; }
+    Value text = [self text:file.value], all = {VArray, 0, 0}; int at = self.inputAt, end = self.inputEnd;
+    self.inputAt = (int)text.x; self.inputEnd = (int)text.x + text.len;
+    for (;;) { [self skip]; if (self.inputAt >= self.inputEnd || self.state != 0) { break; } Value v = [self read:0]; all = [self append:all item:v]; }
+    self.inputAt = at; self.inputEnd = end;
+    if (self.state != 0) { self.state = 0; [self stop:[String stringWithFormat:@"%@ is no JSON", path]]; return; }
+    int node = [self constant:all], start = (int)self.bytes.count;
+    for (int k = 0; k < 2; k++) {
+        if (k > 0) { [self.bytes addObject:':']; [self.bytes addObject:':']; }
+        for (int j = 0; j < name.len; j++) { Byte c = self.bytes[(int)name.x + j]; [self.bytes addObject:c]; }
+    }
+    [self.scopes addObject:(Scope){(int)name.x, 4, self.depth, name.len, node}];
+    [self.scopes addObject:(Scope){start, 4, self.depth, (int)self.bytes.count - start, node}];
+}
+// What `modulemeta` gives: what the module says of itself, what it imports, and the names of its functions.
+- (Value)metaOf:(Value)name
+{
+    if (name.kind != VString) { return [self fail:@"modulemeta input module name must be a string"]; }
+    String *path = [self resolve:name ending:@".jq" in:(Value){VNull, 0, 0}];
+    if (path.length == 0) { return [self fail:[String stringWithFormat:@"module not found: %@", [self plain:name]]]; }
+    Result<String *> *file = [String stringWithContentsOfFile:path];
+    if (!file.ok) { return [self fail:[String stringWithFormat:@"module not found: %@", [self plain:name]]]; }
+    int mark = (int)self.scopes.count, base = self.scopeBase, first = (int)self.functions.count; Value text = [self text:file.value];
+    self.at = (int)text.x; self.end = (int)text.x + text.len; self.scopeBase = mark; self.onlyMeta = YES;
+    self.meta = (Value){VObject, 0, 0}; self.deps = (Value){VArray, 0, 0};
+    [self heading];
+    Value defs = {VArray, 0, 0}; int own = (int)self.scopes.count;
+    while (!self.broken && [self takeWord:@"def"]) { [self define]; }
+    for (int i = own; i < (int)self.scopes.count && !self.broken; i++) {
+        Scope s = self.scopes[i];
+        Value one = [self text:[String stringWithFormat:@"%@/%d", [self plain:(Value){VString, s.arity, s.name}], self.functions[s.function].arity]];
+        defs = [self append:defs item:one];
+    }
+    [self cutScopes:mark]; self.scopeBase = base; self.onlyMeta = NO;
+    if (self.broken || first < 0) { self.broken = NO; return (Value){VNull, 0, 0}; }
+    Value meta = self.meta, all = [self object:meta.len + 2];
+    for (int i = 0; i < meta.len; i++) { all = [self put:[self slot:meta at:2 * i + 1] key:[self slot:meta at:2 * i] in:all]; }
+    Value deps = self.deps;
+    all = [self put:deps key:[self text:@"deps"] in:all];
+    return [self put:defs key:[self text:@"defs"] in:all];
+}
+// `-L dir`
+- (void)look:(String *)given
+{
+    String *dir = given;
+    if (self.libs.kind != VArray) { self.libs = (Value){VArray, 0, 0}; }
+    Value here = [self get:[self text:@"PWD"] of:[self environment]];
+    if (![dir hasPrefix:@"/"] && ![dir hasPrefix:@"~"] && ![dir hasPrefix:@"$ORIGIN"] && here.kind == VString) {
+        while ([dir hasPrefix:@"./"]) { dir = [dir substringFromIndex:2]; }
+        dir = [dir isEqualToString:@"."] ? [self plain:here] : [String stringWithFormat:@"%@/%@", [self plain:here], dir];
+    }
+    Value libs = self.libs;
+    self.libs = [self append:libs item:[self text:dir]];
+}
+// `~/.jq`, if that is a file: what is defined there is there for all.
+- (void)atHome
+{
+    Value home = [self get:[self text:@"HOME"] of:[self environment]];
+    if (home.kind != VString) { return; }
+    String *path = [String stringWithFormat:@"%@/.jq", [self plain:home]];
+    Result<String *> *file = [String stringWithContentsOfFile:path];
+    if (file.ok) { [self open:path as:(Value){VNone, 0, 0}]; }
+}
+@end

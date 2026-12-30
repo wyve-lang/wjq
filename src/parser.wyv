@@ -342,7 +342,10 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
         Value name = [self name];
         int i = [self seek:name kind:0 arity:0];
         if (i >= 0) { return [self node:OVariable a:self.depth - 1 - self.scopes[i].depth b:0 c:0 d:0]; }
+        i = [self seek:name kind:4 arity:0];
+        if (i >= 0) { return self.scopes[i].function; }
         if ([self is:name word:@"ENV"]) { return [self native:NEnv args:0 count:0]; }
+        if (self.onlyMeta) { return [self constant:(Value){VNull, 0, 0}]; }
         return [self stop:[String stringWithFormat:@"$%@ is not defined", [self plain:name]]];
     }
     if (![self atName]) { return [self stop:@"something else was expected"]; }
@@ -369,6 +372,15 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     }
     return [self call:[self name]];
 }
+// `?` is about the last step only: an error in what that step is taken of is still one.
+- (int)perhaps:(int)a
+{
+    Node n = self.nodes[a]; BOOL fixed = n.op == OIterate || (n.op == OField && self.nodes[n.b].op == OConst)
+        || (n.op == OSlice && (n.b < 0 || self.nodes[n.b].op == OConst) && (n.c < 0 || self.nodes[n.c].op == OConst));
+    if (!fixed || self.nodes[n.a].op == OIdentity) { return [self node:OTry a:a b:-1 c:0 d:0]; }
+    int step = [self node:n.op a:[self node:OIdentity a:0 b:0 c:0 d:0] b:n.b c:n.c d:n.d];
+    return [self node:OPipe a:n.a b:[self node:OTry a:step b:-1 c:0 d:0] c:0 d:0];
+}
 // A term with what follows it, but not `as`.
 - (int)postfixOnly
 {
@@ -378,7 +390,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
         [self space];
         if (self.at >= self.end) { break; }
         Byte c = self.bytes[self.at];
-        if (c == '?' && !(self.at + 2 < self.end && self.bytes[self.at + 1] == '/' && self.bytes[self.at + 2] == '/')) { self.at += 1; a = [self node:OTry a:a b:-1 c:0 d:0]; continue; }
+        if (c == '?' && !(self.at + 2 < self.end && self.bytes[self.at + 1] == '/' && self.bytes[self.at + 2] == '/')) { self.at += 1; a = [self perhaps:a]; continue; }
         if (c == '.' && self.at + 1 < self.end && ([Machine isLetter:self.bytes[self.at + 1]] || self.bytes[self.at + 1] == '"')) {
             self.at += 1; a = [self node:OField a:a b:self.bytes[self.at] == '"' ? [self quoted:NToString] : [self constant:[self name]] c:0 d:0]; continue;
         }
@@ -495,6 +507,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
         s.function = function; s.depth = 0;
         return [self node:OCall a:function b:from c:n d:depth];
     }
+    if (self.onlyMeta) { return [self constant:(Value){VNull, 0, 0}]; }
     return [self stop:[String stringWithFormat:@"%@ is not defined", full]];
 }
 // Which nodes always have one result. All are taken for such, and what is not is found until nothing changes.

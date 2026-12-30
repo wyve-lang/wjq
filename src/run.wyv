@@ -99,8 +99,10 @@
             case OPipe: v = [self arg:d.a of:v env:env]; if (self.state != 0 || v.kind == VNone) { return none; } n = d.b; continue;
             case OEmpty: return none;
             case OBinary: {
-                Value a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; }
-                Value b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; }
+                // most often one side is `.` and the other a number that stands there
+                Node l = self.nodes[d.a], r = self.nodes[d.b]; Value a = v, b = r.v;
+                if (l.op == OConst) { a = l.v; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
+                if (r.op == OIdentity) { b = v; } else if (r.op != OConst) { b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
                 if (a.kind == VNumber && b.kind == VNumber) {
                     if (d.c == '+') { return (Value){VNumber, 0, a.x + b.x}; }
                     if (d.c == '-') { return (Value){VNumber, 0, a.x - b.x}; }
@@ -241,7 +243,8 @@
     for (;;) {
         if (self.state != 0) { mode = MWrong; }
         switch (mode) {
-        case MEval: {
+        // what is next is mostly known here: then it goes on without the way around the loop
+        case MEval: while (mode == MEval && self.state == 0) {
             Node d = self.nodes[n];
             if (d.most != 0 && p.kind == VNone) { v = [self arg:n of:v env:env]; mode = v.kind == VNone ? MBack : MGive; break; }
             switch (d.op) {
@@ -254,7 +257,9 @@
                 case OIf:
                     if (self.nodes[d.a].one != 0) { Value c = [self one:d.a of:v env:env]; n = [Machine isTrue:c] ? d.b : d.c; break; }
                     k = [self then:(Then){.kind = KPipe, .node = n, .next = k, .env = env, .i = 1, .v = v, .p = p}]; n = d.a; p = none; break;
-                case OCall: i = 0; chain = [self up:env by:d.d]; mode = MArguments; break;
+                case OCall:
+                    if (d.c == 0) { env = [self up:env by:d.d]; n = self.functions[d.a].body; break; }
+                    i = 0; chain = [self up:env by:d.d]; mode = MArguments; break;
                 case ONative: case ORange: i = 0; chain = env; mode = MArguments; break;
                 case OClosure: {
                     Env e = self.envs[[self up:env by:d.a]];
@@ -327,8 +332,8 @@
                     // one result, and a path was asked for: it has none
                     v = [self one:n of:v env:env]; p = (Value){VLost, 0, v.kind == VNull ? 1 : 0}; mode = MGive; break;
             }
-            break;
         }
+        break;
         // the arguments of `n` from the `i`-th on: each result of one with each of the next, and then what they are for
         case MArguments: {
             Node d = self.nodes[n]; BOOL out = NO;
@@ -392,7 +397,8 @@
             if (p.kind != VNone) { p = [self step:p key:pairs ? self.cells[at] : [self number:0]]; }
             v = self.cells[pairs ? at + 1 : at]; mode = MGive; break;
         }
-        case MGive: {
+        case MGive: case MBack: while ((mode == MGive || mode == MBack) && self.state == 0) {
+          if (mode == MGive) {
             Then t = self.thens[k];
             switch (t.kind) {
                 case KPrint: [self print:v]; mode = MBack; break;
@@ -480,9 +486,7 @@
                 }
                 default: mode = MBack; break;
             }
-            break;
-        }
-        case MBack: {
+          } else {
             int last = (int)self.ways.count - 1; Way2 w = self.ways[last];
             self.envsUsed = w.envs; self.thensUsed = w.thens; k = w.next;
             switch (w.kind) {
@@ -514,8 +518,9 @@
                 case WLast: { [self.ways removeLastObject]; Then t = self.thens[w.i]; if (t.count > 0) { v = t.v; p = t.p; mode = MGive; } break; }
                 default: [self.ways removeLastObject]; break;       // WTry, WLeft
             }
-            break;
+          }
         }
+        break;
         case MWrong: {
             // an error looks for the `try` that it is in, a `break` for its label, all else ends here
             if (self.state != 1) {
@@ -918,12 +923,13 @@
         }
         case NMin: case NMax: case NMinBy: case NMaxBy: {
             if (v.kind != VArray) { return [self fail:[String stringWithFormat:@"%@ and %@ cannot be iterated over", [self shown:v], [self shown:f == NMin || f == NMax ? v : a]]]; }
-            Value keys = f == NMin || f == NMax ? v : [self bare:a]; int best = 0;
+            if (v.len == 0) { return null; }
+            Value keys = f == NMin || f == NMax ? v : [self bare:a], q = self.cells[(int)keys.x]; int best = 0;
             for (int i = 1; i < v.len; i++) {
-                Value p = self.cells[(int)keys.x + i], q = self.cells[(int)keys.x + best]; int c = 0;
+                Value p = self.cells[(int)keys.x + i]; int c = 0;
                 if (p.kind == VNumber && q.kind == VNumber && (p.x < q.x || p.x > q.x)) { c = p.x < q.x ? -1 : 1; } else { c = [self compare:p to:q]; }
-                if (f == NMin || f == NMinBy ? c < 0 : c >= 0) { best = i; } }
-            return v.len == 0 ? null : [self slot:v at:best];
+                if (f == NMin || f == NMinBy ? c < 0 : c >= 0) { best = i; q = p; } }
+            return [self slot:v at:best];
         }
         case NReverse:
             if (v.kind == VNull) { return (Value){VArray, 0, 0}; }
@@ -1077,7 +1083,14 @@
 {
     Value text = [self text:filter];
     self.at = (int)text.x; self.end = (int)text.x + text.len; self.scopeBase = 0;
-    int root = [self pipe];
+    int at = self.at, end = self.end;
+    [self atHome];
+    if (self.broken) { return NO; }
+    self.at = at; self.end = end;
+    [self heading];
+    int root = 0; [self space];
+    // nothing but definitions is `.` with them
+    root = [self pipe];
     [self space];
     if (self.at < self.end) { [self stop:@"something is left"]; }
     if (self.broken) { return NO; }
