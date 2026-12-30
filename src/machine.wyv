@@ -11,6 +11,7 @@
 @property MutableArray<int> *kids;
 @property MutableArray<Then> *thens;
 @property int thensUsed;
+@property MutableArray<Way2> *ways;
 @property MutableArray<Env> *envs;
 @property int envsUsed;
 @property MutableArray<Upd> *upds;
@@ -151,14 +152,10 @@
 - (Value)everyPath:(int)n of:(Value)v env:(int)env with:(int)u top:(BOOL)top;
 - (Value)drop:(Value)paths from:(int)lo to:(int)hi level:(int)level of:(Value)v;
 - (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k;
-- (int)give:(Value)v at:(Value)p then:(int)k;
 - (Value)one:(int)n of:(Value)v env:(int)env;
 - (int)then:(Then)t;
 - (int)push:(Env)e;
 - (int)up:(int)env by:(int)n;
-- (int)object:(int)n from:(int)i with:(Value)o of:(Value)v env:(int)env then:(int)k;
-- (int)arguments:(int)n from:(int)i chain:(int)chain of:(Value)v at:(Value)p env:(int)env then:(int)k;
-- (int)range:(double)from to:(double)to by:(double)by then:(int)k;
 - (Value)native:(int)f of:(Value)v with:(Value)a and:(Value)b;
 - (Value)update:(int)n of:(Value)v env:(int)env with:(int)u;
 - (Value)follow:(Value)v with:(int)u;
@@ -168,6 +165,9 @@
 + (BOOL)isTrue:(Value)v;
 - (void)cutUpds:(int)n;
 - (Value)step:(Value)p key:(Value)key;
+- (void)cutWays:(int)n;
+- (void)leave:(int)kind node:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k i:(int)i;
+- (void)cannotIterate:(Value)v;
 - (Value)each:(Value)v with:(int)u;
 - (Value)at:(Value)key of:(Value)v with:(int)u;
 - (Value)flat:(Value)v deep:(double)deep into:(int)from;
@@ -176,6 +176,7 @@
 - (BOOL)holds:(Value)a all:(Value)b;
 - (int)seek:(Value)b in:(Value)a from:(int)start;
 - (Value)format:(int)f of:(Value)v;
+- (Value)bare:(Value)keys;
 - (void)print:(Value)v;
 - (BOOL)load:(String *)filter;
 @end

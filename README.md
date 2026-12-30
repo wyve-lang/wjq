@@ -2,7 +2,7 @@
 
 The [jq](https://github.com/jqlang/jq) language, written in [Wyve](https://github.com/wyve-lang/wyve).
 
-It passes 846 of the 860 tests of jq 1.8.2 (`tests/*.test` of jq; two that need its build folder are not run). jq 1.8.2 itself, run the same way, passes 846, too: 12 of the others are about modules, 2 want a certain `PAGER`.
+It passes 846 of the 860 tests of jq 1.8.2 (`tests/*.test` of jq). jq 1.8.2 itself, run the same way, passes 846, too: 12 of the others are about modules, 2 want a certain `PAGER`.
 
 Not there: modules (`import`, `include`, `modulemeta`), colours, `--seq`, `--raw-output0`, and a time zone in `strptime` is read but not used.
 

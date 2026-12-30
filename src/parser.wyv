@@ -91,6 +91,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
             Value p = [self name];
             if (dollar) { [self.scopes addObject:(Scope){(int)p.x, 0, self.depth, p.len, 0}]; dollars |= 1 << MIN(arity, 30); }
             [self push:p kind:1];
+            self.scopes[(int)self.scopes.count - 1].function = function * 32 + MIN(arity, 31);
             arity += 1;
             if (![self take:@";"]) { break; }
         }
@@ -453,7 +454,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     for (int a in args) { [self.kids addObject:a]; }
     if (i >= 0) {
         Scope s = self.scopes[i];
-        if (s.kind == 1) { return [self node:OClosure a:self.depth - 1 - s.depth b:0 c:0 d:0]; }
+        if (s.kind == 1) { return [self node:OClosure a:self.depth - 1 - s.depth b:0 c:s.function d:0]; }
         return [self node:OCall a:s.function b:from c:n d:self.depth - s.depth];
     }
     if (n == 0) {
@@ -500,10 +501,17 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
 - (void)singles
 {
     BOOL changed = YES;
+    MutableArray<Byte> *many = [MutableArray arrayWithLength:self.functions.count * 32];      // the parameters that something else was passed for
     while (changed) {
         changed = NO;
         for (int i = 0; i < (int)self.nodes.count; i++) {
             Node d = self.nodes[i];
+            if (d.op == OCall) {
+                for (int j = 0; j < d.c; j++) {
+                    int at = d.a * 32 + MIN(j, 31);
+                    if (many[at] == 0 && (self.functions[d.a].dollars >> j & 1) == 0 && self.nodes[self.kids[d.b + j]].one == 0) { many[at] = 1; changed = YES; }
+                }
+            }
             if (d.one == 0) { continue; }
             BOOL one = YES;
             switch (d.op) {
@@ -522,6 +530,8 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
                     for (int j = 0; j < d.c; j++) { if ((f.dollars >> j & 1) != 0 && self.nodes[self.kids[d.b + j]].one == 0) { one = NO; } }
                     break;
                 }
+                case OClosure: one = many[d.c] == 0; break;
+                case OTry: one = d.b >= 0 && self.nodes[d.a].one != 0 && self.nodes[d.b].one != 0; break;
                 default: one = NO; break;
             }
             if (!one) { self.nodes[i].one = 0; changed = YES; }

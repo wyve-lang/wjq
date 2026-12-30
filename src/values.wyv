@@ -124,12 +124,20 @@
 - (int)compare:(Value)a to:(Value)b
 {
     if (a.kind != b.kind || a.kind < VArray) { return [self compareFlat:a to:b]; }
+    if (a.kind == VArray && self.deep < 50) {
+        int p = (int)a.x, q = (int)b.x, n = MIN(a.len, b.len), c = 0;
+        for (int i = 0; i < n && c == 0; i++) {
+            Value x = self.cells[p + i], y = self.cells[q + i];
+            if (x.kind != y.kind || x.kind < VArray) { c = [self compareFlat:x to:y]; } else { self.deep += 1; c = [self compare:x to:y]; self.deep -= 1; }
+        }
+        return c != 0 ? c : a.len < b.len ? -1 : a.len > b.len ? 1 : 0;
+    }
     MutableArray<Both> *open = [MutableArray array];
     for (;;) {
         int c = [self compareFlat:a to:b];
         if (c != 0) { return c; }
         if (a.kind >= VArray && MAX(a.len, b.len) > 0) {
-            if (open.count >= 10000) { [self fail:self.asksEqual ? @"Equality check too deep" : @"Comparison too deep"]; return 0; }
+            if ((int)open.count + self.deep >= 10000) { [self fail:self.asksEqual ? @"Equality check too deep" : @"Comparison too deep"]; return 0; }
             Value keys = {VNull, 0, 0};
             if (a.kind == VObject) {
                 keys = [self keys:a sorted:YES]; Value others = [self keys:b sorted:YES];

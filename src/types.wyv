@@ -8,10 +8,15 @@ typedef enum : int { OIdentity, OConst, OField, OIterate, OSlice, OPipe, OComma,
     OCollect, OObject, OBind, OClosure, OVariable, OCall, ONative, OLabel, OBreak, ORecurse, OUpdate, OLimit, OLast, OPath, ORange, OEmpty, OInputs } Op;
 typedef struct { Op op; int a; int b; int c; int d; int one; Value v; } Node;
 
-typedef enum : int { KPrint, KPipe, KCollect, KBinaryRight, KBinaryLeft, KTry, KReduce, KForeach, KBind, KArgument, KObject, KLabel, KLimit, KLast, KPath, KNative, KFieldKey, KUpdate, KAnd, KAlternative, KRange } Kont;
+typedef enum : int { KPrint, KPipe, KCollect, KBinaryRight, KBinaryLeft, KTry, KReduce, KForeach, KBind, KArgument, KObject, KLabel, KLimit, KLast, KPath, KNative, KFieldKey, KUpdate, KAnd, KAlternative, KRange, KStart, KEnds } Kont;
 typedef struct { Kont kind; int node; int next; int env; int i; int count; Value v; Value w; Value p; } Then;
 typedef struct { Value v; int node; int env; int up; } Env;
 typedef struct { Value a; Value b; Value keys; int i; } Both;
+typedef enum : int { MEval, MArguments, MStart, MObject, MEach, MGive, MBack, MWrong } Mode;
+// What is still to be tried: a filter, the rest of an array or a range, what a `reduce` came to. WDone is where `eval` began, WTry a `try`,
+// and WLeft says that a result has gone on from the `try` at `i`, so that errors behind it are not its own.
+typedef enum : int { WDone, WEval, WEach, WRange, WRecurse, WAlternative, WReduce, WLast, WTry, WLeft } WayKind;
+typedef struct { int kind; int node; int env; int next; int i; int envs; int thens; Value v; Value p; } Way2;
 typedef struct { int name; int kind; int depth; int arity; int function; } Scope;     // kind 0: variable, 1: closure, 2: function, 3: label
 typedef struct { int body; int arity; int depth; int one; int dollars; } Function;
 typedef struct { int kind; int node; int env; int next; int op; Value v; } Upd;         // 0: apply a filter, 1: go on along a path, 2: an operator, 3: a value
