@@ -1,0 +1,21 @@
+int main(void)
+{
+    for (UInteger n = 62500; n <= 5000000; n = n * 2) {
+        for (int kind = 0; kind < 6; kind++) {
+            UInteger rounds = 8000000 / n; if (rounds > 200) { rounds = 200; } if (rounds < 3) { rounds = 3; } double best = 1e9; Integer st = 42; Integer chk = 0;
+            for (UInteger r = 0; r < rounds; r++) { @autoreleasepool {
+                MutableArray<Integer> *a = [MutableArray arrayWithLength:n];
+                for (UInteger i = 0; i < n; i++) {
+                    st = (st * 1103515245 + 12345) & 2147483647; Integer x = st;
+                    if (kind == 1) { x = st % 1000000; } if (kind == 2) { x = st * 4294967296 + st; } if (kind == 3) { x = st - 1073741824; } if (kind == 4) { x = 1767193200000 + st % 86400000; } if (kind == 5) { x = (Integer)i * 3 + st % 100; }
+                    a[i] = x;
+                }
+                Date *t = [Date date]; [a sort]; double d = [[Date date] timeIntervalSinceDate:t]; if (d < best) { best = d; }
+                for (UInteger i = 1; i < n; i++) { if (a[i - 1] > a[i]) { Log(@"WRONG %zu %d", n, kind); return 1; } }
+                chk = (chk * 31 + (a[n / 3] & 0xFFFFFF)) & 0xFFFFFFFF;
+            } }
+            Log(@"%8zu kind %d  %6.2f ns each  %zd", n, kind, best * 1e9 / (double)n, chk);
+        }
+    }
+    return 0;
+}
