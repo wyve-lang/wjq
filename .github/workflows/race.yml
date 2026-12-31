@@ -1,12 +1,8 @@
-# The 38 filters against kjq on x86-64 Linux. Each machine builds wjq with each of the given versions of Wyve and races them there, as the
-# machines differ. Started by hand, or by a push to `measure`.
+# The 38 filters on x86-64 Linux, wjq against other programs. Each machine builds wjq itself and races it there, as the machines differ.
+# Started by hand, or by a push to `measure`.
 name: race
 on:
   workflow_dispatch:
-    inputs:
-      wyve:
-        description: Commits or branches of wyve-lang/wyve, with blanks between
-        default: develop
   push:
     branches: [measure]
 permissions:
@@ -16,26 +12,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3]
+        machine: [1, 2, 3, 4, 5]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
-      WYVE: ${{ inputs.wyve || 'develop' }}
+      WYVE: 817267be5dc07ac4a842395145bbdf0fc806da24 # static-starts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: {repository: wyve-lang/wyve, path: wyve, fetch-depth: 0}
+        with: {repository: wyve-lang/wyve, path: wyve, ref: "${{ env.WYVE }}"}
       - name: Build
         run: |
-          grep . /sys/kernel/mm/transparent_hugepage/enabled; grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
-          wyve/rattle/linux/get.sh "$RUNNER_TEMP/rattle"; r=$RUNNER_TEMP/rattle; mkdir -p out
-          for v in $WYVE; do
-            git -C wyve checkout -q --detach "$(git -C wyve rev-parse --verify --quiet --end-of-options "origin/$v^{commit}" || git -C wyve rev-parse --verify --end-of-options "$v^{commit}")"
-            wyve/rattle/linux/build.sh "$r/build/rattle" "$r/library" "$RUNNER_TEMP/w-$v" wyvec > build.log 2>&1 || { tail -30 build.log; exit 1; }
-            time WYVE_CACHE= "$RUNNER_TEMP/w-$v/wyvec" exe wjq.wyv --static -o "out/$v"; ls -l "out/$v"
-          done
-          curl -sSfL --retry 3 -o kjq.tgz https://github.com/kovalang-org/kjq/releases/download/v0.2.2/kjq-0.2.2-linux-x86_64.tar.gz
-          echo "0ec373b9944a30d554d02127497e6e7a8c6d30bb3be8612d6701fe1d596437c0  kjq.tgz" | sha256sum -c --quiet; tar -xzf kjq.tgz
-      - name: Race
+          cat /sys/kernel/mm/transparent_hugepage/enabled; grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
+          wyve/rattle/linux/get.sh "$RUNNER_TEMP/rattle"; r=$RUNNER_TEMP/rattle
+          wyve/rattle/linux/build.sh "$r/build/rattle" "$r/library" "$RUNNER_TEMP/w" wyvec > build.log 2>&1 || { tail -30 build.log; exit 1; }
+          for i in 1 2 3; do WYVE_CACHE= /usr/bin/time -f "build of wjq: %e s, %U s of processors, %M KB" "$RUNNER_TEMP/w/wyvec" exe wjq.wyv --static -o wjq; done; ls -l wjq
+      - name: The others
         run: |
-          tests/race38.sh "$RUNNER_TEMP/race" -r 5 kjq=kjq-0.2.2-linux-x86_64/kjq $(for v in $WYVE; do echo "$v=out/$v"; done)
+          get() { curl -sSfL --retry 3 -o "$2" "https://github.com/$1"; echo "$3  $2" | sha256sum -c --quiet; }
+          get kovalang-org/kjq/releases/download/v0.2.3/kjq-0.2.3-linux-x86_64.tar.gz kjq.tgz ec3789e3f6db9b2026eeb70adc247dd5337db71e549b4d1f2ca848277ce22ee6; tar -xzf kjq.tgz
+          get 01mf02/jaq/releases/download/v3.3.0/jaq-x86_64-unknown-linux-gnu jaq e9c639eca0b08b861f7e1ea23f329c7316f9e92a7efb3156c1b5b74b814d0ae4
+          get jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 jq b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+          get itchyny/gojq/releases/download/v0.12.21/gojq_v0.12.21_linux_amd64.tar.gz gojq.tgz 065ba52401a5fdc1f3e475ba392c55783c5752a4779c0a1e8359fc94a7b53e5f; tar -xzf gojq.tgz
+          chmod +x jaq jq; ./jaq --version; ./jq --version; gojq_v0.12.21_linux_amd64/gojq --version
+      - name: Against kjq, 15 rounds
+        run: tests/race38.sh "$RUNNER_TEMP/race" -r 15 kjq=kjq-0.2.3-linux-x86_64/kjq wjq=./wjq
+      - name: Against all, 3 rounds
+        run: tests/race38.sh "$RUNNER_TEMP/race" -r 3 wjq=./wjq kjq=kjq-0.2.3-linux-x86_64/kjq jaq=./jaq jq=./jq gojq=gojq_v0.12.21_linux_amd64/gojq
