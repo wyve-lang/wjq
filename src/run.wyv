@@ -107,6 +107,21 @@
     Value x = [self one:n of:v env:env]; if (self.state == 0 && x.kind != VNone) { [self collect:x then:then]; }
 }
 // One turn of a loop: what it pushes is gone afterwards.
+// `v` is all that is still wanted of what was made since there were `from` cells: gives it back at the place of the first of them, where it
+// can be moved with little work. Else it stays where it is.
+- (Value)settle:(Value)v from:(int)from
+{
+    int count = (int)self.cells.count; if (count == from) { return v; }
+    if (v.kind == VObject && v.len > 0) {
+        int at = (int)v.x; if (at < from + 2) { return v; }
+        int size = 2 * v.len, room = self.cells[at - 1].kind; if (size > 64 || room > 128 || self.cells[at - 1].len != size) { return v; }
+        for (int i = 1; i < size; i += 2) { Value x = self.cells[at + i]; if ((x.kind == VArray || x.kind == VObject) && (int)x.x >= from) { return v; } }
+        if (at > from + 2) { for (int i = 0; i < size + 2; i++) { self.cells[from + i] = self.cells[at - 2 + i]; } }
+        v.x = from + 2; from += 2 + room;
+    } else if (v.kind == VObject || v.kind == VArray) { return v; }
+    if (count > from) { [self.cells removeObjectsInRange:MakeRange((UInteger)from, (UInteger)(count - from))]; }
+    return v;
+}
 - (Value)kept:(int)n of:(Value)v env:(int)env
 {
     int envs = self.envsUsed; Value x = [self arg:n of:v env:env]; self.envsUsed = envs;
@@ -298,6 +313,7 @@
                     if (d.c == '%' && fabs(a.x) < 2147483647.0 && fabs(b.x) < 2147483647.0 && (int)b.x != 0) { return (Value){VNumber, 0, (double)((int)a.x % (int)b.x)}; }
                     int is = [Machine compare:d.c of:a and:b]; if (is >= 0) { return (Value){is != 0 ? VTrue : VFalse, 0, 0}; }
                 }
+                if (a.kind == VString && b.kind == VString && (d.c == 'e' || d.c == 'n')) { return [self truth:[self same:a as:b] == (d.c == 'e')]; }
                 return [self binary:d.c of:a and:b];
             }
             case OField: {
@@ -305,6 +321,7 @@
                 if (d.d > 0 && v.kind == VObject && (int)v.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
                 Value a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; }
                 Value key = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; }
+                if (a.kind == VObject && key.kind == VString) { int i = [self find:key in:a]; return i < 0 ? (Value){VNull, 0, 0} : self.cells[(int)a.x + 2 * i + 1]; }
                 return [self get:key of:a];
             }
             case OSlice: {
@@ -383,6 +400,14 @@
                 }
                 self.cells[(int)o.x - 2].len = 0;       // the states on the way to it are gone
                 return o;
+            }
+            case OLast: {
+                int envs = self.envsUsed, from = (int)self.cells.count;
+                for (;;) {
+                    Value x = [self arg:d.b of:v env:env]; self.envsUsed = envs; if (self.state != 0) { return none; }
+                    if (x.kind == VNone) { return v; }
+                    v = [self settle:x from:from];
+                }
             }
             case OReduce: {
                 Value start = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; }
@@ -881,7 +906,8 @@
 {
     Value x = [self get:key of:v]; if (self.state != 0) { return x; }
     x = [self follow:x with:u]; if (self.state != 0) { return x; }
-    return [self set:key of:v to:x];
+    x = [self set:key of:v to:x]; if (self.state != 0) { self.beyond = YES; }
+    return x;
 }
 - (Value)follow:(Value)v with:(int)i
 {
@@ -1195,8 +1221,11 @@
             if (v.kind == VArray && a.kind == VNumber) { return [self truth:a.x >= 0 && a.x < v.len]; }
             return [self fail:[String stringWithFormat:@"Cannot check whether %@ has a %@ key", [Machine nameOf:v.kind], [Machine nameOf:a.kind]]];
         case NContains:
-            if (v.kind != a.kind && !(v.kind <= VTrue && a.kind <= VTrue && v.kind > VNull && a.kind > VNull)) { return [self fail:[String stringWithFormat:@"%@ and %@ cannot have their containment checked", [self shown:v], [self shown:a]]]; }
+            if (v.kind != a.kind) { return [self fail:[String stringWithFormat:@"%@ and %@ cannot have their containment checked", [self shown:v], [self shown:a]]]; }
             if (self.cells.count > 20000 && [self isDeep:v] && [self isDeep:a]) { return [self fail:@"Containment check too deep"]; }
+            if (v.kind == VArray && a.kind == VArray && v.len > 0 && a.len > 0) {
+                int r = [Look rows:self.cells count:self.cells.count first:(UInteger)v.x many:(UInteger)v.len from:(UInteger)a.x all:(UInteger)a.len deep:0]; if (r >= 0) { return [self truth:r == 1]; }
+            }
             return [self truth:[self does:v contain:a]];
         case NFlatten: case NFlattenAll:
             if (v.kind == VObject) { for (int i = 0; i < v.len; i++) { [self find:self.cells[at + 2 * i + 1]]; } v = [self array:from]; }
@@ -1379,6 +1408,17 @@
     if (!self.joined) { [self.out addObject:'\n']; }
     if (self.out.count > 60000 && !self.holding) { [self flush]; }
 }
+// Strings of the filter that are the same lie in one place: a key is then found without going along its letters.
+- (void)shareTexts
+{
+    MutableArray<int> *all = [MutableArray array];
+    for (int i = 0; i < (int)self.nodes.count; i++) {
+        if (self.nodes[i].op != OConst || self.nodes[i].v.kind != VString) { continue; }
+        BOOL isNew = YES;
+        for (int j in all) { if ([self same:self.nodes[j].v as:self.nodes[i].v]) { self.nodes[i].v = self.nodes[j].v; isNew = NO; break; } }
+        if (isNew && all.count < 200) { [all addObject:i]; }
+    }
+}
 - (BOOL)load:(String *)filter
 {
     Value text = [self text:filter];
@@ -1394,7 +1434,7 @@
     [self space];
     if (self.at < self.end) { [self stop:@"something is left"]; }
     if (self.broken) { return NO; }
-    [self singles]; [self shorten]; [self findOwned:root];
+    [self shareTexts]; [self singles]; [self shorten]; [self findOwned:root];
     self.argument = root;
     return YES;
 }

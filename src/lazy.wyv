@@ -129,9 +129,35 @@
     return many == 0 ? (Value){VObject, 0, 0} : (Value){VObject, many, filled};
 }
 // At least so much more of the input behind what is there, unless it ends. NO if a file cannot be read.
+// Reads the next bytes of `file`: how many, or less than 0 if that went wrong
+- (Int64)readFew
+{
+    Byte buffer[4096]; Int64 n = [POSIX file:self.file read:buffer count:4096];
+    if (n <= 0) { return n; }
+    // what is behind `n` counts for nothing
+    if (n < 4096) { for (int i = (int)n; i < 4096; i++) { buffer[i] = 0; } }
+    if (self.counted) { int lines = 0; for (int i = 0; i < 4096; i++) { lines += buffer[i] == '\n' ? 1 : 0; } self.allLines += lines; }
+    if (!self.odd && [Look high:buffer count:4096] < 4096) { self.odd = YES; }
+    [self.bytes addObjectsFromArray:buffer];
+    if (n < 4096) { [self.bytes removeObjectsInRange:MakeRange(self.bytes.count - (UInteger)(4096 - n), (UInteger)(4096 - n))]; }
+    return n;
+}
+- (Int64)readMany
+{
+    // up to the next whole 65536, as jq reads: how many lines it has seen goes by that
+    Byte buffer[65536]; Int64 n = [POSIX file:self.file read:buffer count:65536 - (UInteger)(self.fileRead % 65536)];
+    if (n <= 0) { return n; }
+    // what is behind `n` counts for nothing
+    if (n < 65536) { for (int i = (int)n; i < 65536; i++) { buffer[i] = 0; } }
+    if (self.counted) { int lines = 0; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } self.allLines += lines; }
+    if (!self.odd && [Look high:buffer count:65536] < 65536) { self.odd = YES; }
+    [self.bytes addObjectsFromArray:buffer];
+    if (n < 65536) { [self.bytes removeObjectsInRange:MakeRange(self.bytes.count - (UInteger)(65536 - n), (UInteger)(65536 - n))]; }
+    return n;
+}
 - (BOOL)fill:(int)least from:(Array<String *> *)files
 {
-    Byte buffer[65536]; int got = 0;
+    int got = 0;
     while (got < least && !self.ended) {
         if (self.file < 0) {
             if (self.nextFile >= (int)files.count) { self.ended = YES; break; }
@@ -141,18 +167,11 @@
             if (!self.counted && ([files[self.nextFile - 1] hasPrefix:@"/dev/"] || [POSIX file:self.file to:0 from:1] != 0)) { self.inputEnd = (int)self.bytes.count; [self count]; }
             [self.fileAt addObject:(int)self.bytes.count]; [self.linesBefore addObject:self.allLines]; self.fileRead = 0;
         }
-        Int64 n = [POSIX file:self.file read:buffer count:65536];
+        // most files are either short or much longer than this, and for a short one not much is to be touched
+        Int64 n = self.fileRead < 4096 ? [self readFew] : [self readMany];
         if (n < 0) { return NO; }
         if (n == 0) { if (self.file > 0) { [POSIX close:self.file]; } self.file = -1; continue; }
-        // what is behind `n` counts for nothing
-        if (n < 65536) { for (int i = (int)n; i < 65536; i++) { buffer[i] = 0; } }
-        if (self.counted) { int lines = 0; for (int i = 0; i < 65536; i++) { lines += buffer[i] == '\n' ? 1 : 0; } self.allLines += lines; }
         self.fileRead += n;
-        if (!self.odd && [Look high:buffer count:65536] < 65536) { self.odd = YES; }
-        if (n == 65536) { [self.bytes addObjectsFromArray:buffer]; }
-        else {
-            UInteger was = self.bytes.count + (UInteger)n; [self.bytes addObjectsFromArray:buffer]; [self.bytes removeObjectsInRange:MakeRange(was, (UInteger)(65536 - n))];
-        }
         got += (int)n;
     }
     if (self.odd) { [self mend]; } else { self.mendedTo = (int)self.bytes.count; }
@@ -264,14 +283,14 @@
 {
     [self skip];
     int start = self.inputAt, end = self.inputEnd, mark = (int)self.out.count, last = self.last, after = 0; Node d = self.nodes[self.argument]; int f = d.b; BOOL few = self.nodes[f].most != 0, good = NO;
-    Ask ask = [self ask:f]; BOOL quick = ask.test >= 0 || ask.give > -2; Byte line[4096]; UInt64 spans[16] = {0};
+    Ask ask = [self ask:f]; BOOL quick = ask.test >= 0 || ask.give != -2; Byte line[4096]; UInt64 spans[16] = {0};
     if (start >= end || self.bytes[start] != '[') { return -1; }
     self.inputAt = start + 1; [self skip]; self.holding = YES;
     if (self.inputAt < end && self.bytes[self.inputAt] == ']') { self.inputAt += 1; self.holding = NO; return 0; }
     for (;;) {
         int told[4] = {0};
         if (after == 0 && quick) {
-            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)end mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count ask:ask raw:self.raw lines:!self.joined list:YES to:line room:4096 told:told size:4];
+            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)end mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count shown:self.shown ask:ask raw:self.raw lines:!self.joined list:YES to:line room:4096 told:told size:4];
             self.inputAt = (int)i;
             if (told[1] >= 0) { [self out:line many:(UInteger)told[0]]; self.last = told[1]; if (told[2] == 0 && told[3] == 0 && told[0] > 4000) { continue; } }
         }
@@ -312,17 +331,34 @@
     if (self.out.count > 60000 && !self.holding) { [self flush]; }
 }
 // Whether the filter is `.k`, or begins with `select(.k < 5)`, which the parser makes an `if` of. `usesOf:` has given a `d` to the keys of the input.
+// The object `{a, b: .c}` for `Look`, if its keys are written as they are and each value is a wanted key: how many there are, or 0
+- (int)show:(Node)d
+{
+    [self.shown removeAllObjects];
+    for (int i = 0; i < 16; i++) { [self.shown addObject:0]; }
+    if (d.d == 0 || d.c == 0 || d.c > 16 || !self.compact || self.sorted) { return 0; }
+    for (int i = 0; i < d.c; i++) {
+        Node key = self.nodes[self.kids[d.b + 2 * i]], x = self.nodes[self.kids[d.b + 2 * i + 1]];
+        if (key.v.len > 60 || x.op != OField || x.d <= 0 || x.d > 16) { return 0; }
+        int at = [Machine place:key.v];
+        for (int j = 0; j < key.v.len; j++) { if (exactLetters[self.bytes[at + j]] == 0) { return 0; } }
+        self.shown[i] = (UInt64)at << 32 | (UInt64)key.v.len << 8 | (UInt64)(x.d - 1);
+    }
+    return d.c;
+}
 - (Ask)ask:(int)n
 {
-    Ask ask = {.test = -1, .op = 0, .limit = 0, .give = -2}; Node d = self.nodes[n];
+    Ask ask = {.test = -1, .op = 0, .limit = 0, .give = -2, .shown = 0}; Node d = self.nodes[n];
     if (self.wantedKeys.count != 16 || self.wanted.count == 0 || self.wanted.count > 16 || self.ascii) { return ask; }
     if (d.op == OField) { if (d.d > 0) { ask.give = d.d - 1; } return ask; }
+    if (d.op == OObject) { ask.shown = [self show:d]; if (ask.shown > 0) { ask.give = -3; } return ask; }
     if (d.op != OIf || self.nodes[d.a].op != OBinary || self.nodes[d.c].op != OEmpty) { return ask; }
     Node q = self.nodes[d.a], l = self.nodes[q.a], r = self.nodes[q.b], g = self.nodes[d.b];
     if (l.op != OField || l.d <= 0 || r.op != OConst || r.v.kind != VNumber || r.v.len > 1 || r.v.x != r.v.x) { return ask; }
     if (q.c != '<' && q.c != '>' && q.c != 'l' && q.c != 'g' && q.c != 'e' && q.c != 'n') { return ask; }
     ask.test = l.d - 1; ask.op = q.c; ask.limit = r.v.x;
     if (g.op == OField && g.d > 0) { ask.give = g.d - 1; } else if (g.op == OIdentity && self.compact && !self.sorted) { ask.give = -1; }
+    else if (g.op == OObject) { ask.shown = [self show:g]; if (ask.shown > 0) { ask.give = -3; } }
     return ask;
 }
 // One object after the other, as long as each lies in what was read, and the filter has at most one result for it and finds nothing wrong.
@@ -330,14 +366,14 @@
 - (BOOL)rows:(int)env
 {
     Byte line[4096]; UInteger used = 0; BOOL any = NO; Node top = self.nodes[self.argument]; int filled = self.filled, cell = top.op == OField && top.d > 0 ? filled + 2 * top.d - 1 : -1;
-    Ask ask = [self ask:self.argument]; BOOL quick = ask.test >= 0 || ask.give > -2; UInt64 spans[16] = {0};
+    Ask ask = [self ask:self.argument]; BOOL quick = ask.test >= 0 || ask.give != -2; UInt64 spans[16] = {0};
     while (self.inputAt < self.inputEnd) {
         // so that what is behind the last one does not count as one that went well
         if (self.bytes[self.inputAt] == '\n' || self.bytes[self.inputAt] == ' ') { self.inputAt += 1; continue; }
         int told[4] = {0};
         if (quick) {
             [self out:line many:used]; used = 0;
-            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)self.inputEnd mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count ask:ask raw:self.raw lines:!self.joined list:NO to:line room:4096 told:told size:4];
+            UInteger i = [Look fields:self.bytes from:(UInteger)self.inputAt count:(UInteger)self.inputEnd mask:self.wantedMask keys:self.wantedKeys spans:spans many:16 wanted:self.wanted.count shown:self.shown ask:ask raw:self.raw lines:!self.joined list:NO to:line room:4096 told:told size:4];
             if ((int)i > self.inputAt) { any = YES; self.inputAt = (int)i; }
             if (told[1] >= 0) { used = (UInteger)told[0]; self.last = told[1]; }
             if (self.inputAt >= self.inputEnd) { break; }

@@ -24,7 +24,9 @@ typedef struct { int name; int kind; int depth; int arity; int function; } Scope
 typedef struct { int body; int arity; int depth; int one; int dollars; } Function;
 // What `rows:` can do without working anything out: whether the number of the key `test` is so to `limit`, if `test` is not -1; then
 // to write the value of the key `give`, for -1 the whole object, and for -2 nothing, as there is more to do.
-typedef struct { int test; int op; double limit; int give; } Ask;
+// What a filter over many objects says: the test `op` of the wanted key `test` against `limit`, or -1, and what it gives: a wanted key, -1 for the
+// object, -2 for what is worked out in another way, -3 for an object of `shown` wanted keys.
+typedef struct { int test; int op; double limit; int give; int shown; } Ask;
 typedef struct { int kind; int node; int env; int next; int op; Value v; } Upd;         // 0: apply a filter, 1: go on along a path, 2: an operator, 3: a value
 
 typedef enum : int { NLength, NKeys, NKeysUnsorted, NNot, NType, NToString, NToNumber, NToJson, NFromJson, NAdd, NSort, NSortBy, NGroupBy, NUniqueBy, NMin, NMax, NMinBy, NMaxBy,

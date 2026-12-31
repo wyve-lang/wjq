@@ -117,7 +117,7 @@
 {
     int at = (int)o.x;
     if (o.len <= 8) {
-        for (int i = 0; i < o.len; i++) { if ([self same:self.cells[at + 2 * i] as:key]) { return i; } }
+        for (int i = 0; i < o.len; i++) { Value k = self.cells[at + 2 * i]; if (k.len == key.len && (k.x == key.x || [self same:k as:key])) { return i; } }
         return -1;
     }
     Value index = self.cells[at - 2];

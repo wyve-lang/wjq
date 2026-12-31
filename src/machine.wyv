@@ -88,6 +88,8 @@
 @property BOOL mayTurn;                      // a function gets an array that nothing else has seen
 @property BOOL bareKeys;                     // and its keys are not in arrays of their own
 @property BOOL owning;                       // a pair is added to an object that nobody else has
+@property int closed;                         // the node that the last `)` ended, and one more: a `?` behind it is about all of it
+@property int turner;                         // the function that is `recurse/1` of the language, and one more
 @property BOOL changed;                      // for `findOwned:`, as all of these: how each node was come by, 1 for owned and 2 for not,
 @property MutableArray<Byte> *reach;
 @property MutableArray<Byte> *rounds;        // whether what a `reduce` gives is owned after each round,
@@ -98,6 +100,7 @@
 @property int filled;                        // the object that each input fills, or -1
 @property int filledFrom;                    // where the input is that filled it
 @property int filledTo;
+@property MutableArray<UInt64> *shown;       // of `{a, b: .c}` for `Look`: where each key lies from bit 32 on, how long it is from bit 8 on, and which wanted one is its value
 @property MutableArray<UInt64> *wantedKeys;  // where they lie, and how long they are, for `Look`
 @property UInt64 wantedMask;                  // a bit for the length and the first letter of each of these
 @property MutableArray<Value> *wanted;        // the keys of an input that the filter looks at, if it looks at nothing else
@@ -241,6 +244,7 @@
 - (Value)drop:(Value)paths from:(int)lo to:(int)hi level:(int)level of:(Value)v;
 - (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k;
 - (Value)one:(int)n of:(Value)v env:(int)env;
+- (Value)settle:(Value)v from:(int)from;
 + (int)compare:(int)op of:(Value)a and:(Value)b;
 + (Value)quick:(Node)d left:(Node)l right:(Node)r of:(Value)v;
 - (Value)row:(int)f of:(int)n from:(Value)start by:(double)by first:(int)first step:(int)step env:(int)env;
@@ -279,6 +283,7 @@
 - (Value)bare:(Value)keys;
 - (BOOL)printShort:(Value)v;
 - (void)print:(Value)v;
+- (void)shareTexts;
 - (BOOL)load:(String *)filter;
 @end
 
@@ -330,6 +335,8 @@
 - (void)printInput;
 - (Value)readAs:(int)how;
 - (BOOL)fill:(int)least from:(Array<String *> *)files;
+- (Int64)readFew;
+- (Int64)readMany;
 - (void)shift;
 - (void)out:(Array<Byte> *)line many:(UInteger)k;
 - (BOOL)rows:(int)env;
@@ -343,6 +350,7 @@
 - (String *)place;
 - (int)goThrough:(Array<String *> *)files how:(int)how env:(int)env then:(int)print null:(BOOL)null slurp:(BOOL)slurp lines:(BOOL)rawInput;
 - (Value)take:(Array<UInt64> *)spans from:(int)start to:(int)end;
+- (int)show:(Node)d;
 - (Ask)ask:(int)n;
 @end
 

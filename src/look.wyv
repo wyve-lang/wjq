@@ -2,12 +2,25 @@
 
 // Goes over JSON without making anything of it. All of these take the place to begin at and give the place after what they
 // passed, or more than `n` where it is not plainly JSON: then `read:` goes over it again and says what is wrong.
+// The marks of the 64 letters from `base` on, and the place of the one that was looked for
+typedef struct { UInteger base; UInt64 there; UInteger at; } Marks;
 @interface Look
 @bounds(b: n)
 + (UInteger)blank:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 // Where the first letter is that means something in a string, or cannot be in one: many at a time
 @bounds(b: n) @scan(require, near)
 + (UInteger)stop:(const Byte *)b count:(UInteger)n;
+// Which of the 64 letters from `i` on mean something in a string, or cannot be in one: a bit for each, the first one the lowest. If there are
+// fewer than 64, the one behind the last has its bit, too.
+@bounds(b: n) @scan(require, near)
++ (UInt64)marks:(const Byte *)b count:(UInteger)n;
+// The same for all that is not written as it is in a string, and the first of these from `i` on: `m` has the marks that are known, or none
+@bounds(b: n) @scan(require, near)
++ (UInt64)changes:(const Byte *)b count:(UInteger)n;
+@bounds(b: n)
++ (Marks)change:(Marks)m in:(const Byte *)b from:(UInteger)i count:(UInteger)n;
+@bounds(b: n)
++ (UInt64)marks:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 // Where the first one is that is no ASCII
 @bounds(b: n) @scan(require)
 + (UInteger)high:(const Byte *)b count:(UInteger)n;
@@ -67,8 +80,15 @@
 // the place of the first object that is not done. `told` gets how much of `to` is used, what the last value was, and where that object
 // ends, if it was looked through: then `spans` says where its values are.
 // In a `list` there is a `,` between them. If there is none behind one that is done, that is the place it gives, and `told` says so last.
-@bounds(b: n, keys: many, spans: many, to: room, told: four)
-+ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines list:(BOOL)list to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four;
+@bounds(b: n, keys: many, spans: many, shown: many, to: room, told: four)
++ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted shown:(const UInt64 *)shown ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines list:(BOOL)list to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four;
+// Puts the value that `span` says into `to`, if it is short and plain: how much that is, or 0
+@bounds(b: n, to: room)
++ (UInteger)put:(UInt64)span of:(const Byte *)b count:(UInteger)n to:(Byte *)to at:(UInteger)at room:(UInteger)room;
+// Is each of the `all` values from `from` on in the `many` from `first` on, as `contains` means it? 1 or 0, or -1 if there are texts, objects,
+// long numbers or too many arrays in each other: those are looked at in another way.
+@bounds(c: n)
++ (int)rows:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many from:(UInteger)from all:(UInteger)all deep:(int)deep;
 // The place after the value at `i` if it is written just as `write:indent:` would write it on one line, or more than `n`
 @bounds(b: n)
 + (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
@@ -89,6 +109,38 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 {
     while (i < n && b[i] <= 32 && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t' || b[i] == '\r')) { i += 1; }
     return i;
+}
++ (UInt64)marks:(const Byte *)b count:(UInteger)n
+{
+    UInt64 m = 0;
+    for (UInteger i = 0; i < n; i++) { if (b[i] == '"' || b[i] == '\\' || b[i] < 32) { m |= (UInt64)1 << i; } }
+    return m;
+}
++ (UInt64)changes:(const Byte *)b count:(UInteger)n
+{
+    UInt64 m = 0;
+    for (UInteger i = 0; i < n; i++) { if (b[i] == '"' || b[i] == '\\' || b[i] < 32 || b[i] >= 127) { m |= (UInt64)1 << i; } }
+    return m;
+}
++ (Marks)change:(Marks)m in:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    // where there are no marks nothing is known: what has none was passed over
+    if (m.there != 0 && i >= m.base && i - m.base < 64) {
+        UInt64 r = m.there >> (i - m.base);
+        if (r != 0) { m.at = i + (UInteger)__builtin_ctzll(r); return m; }
+        m.base += 64;
+    } else { m.base = i; }
+    while (m.base < n) {
+        m.there = [Look changes:b + m.base count:MIN(64, n - m.base)];
+        if (m.there != 0) { m.at = m.base + (UInteger)__builtin_ctzll(m.there); return m; }
+        m.base += 64;
+    }
+    m.at = n; return m;
+}
++ (UInt64)marks:(const Byte *)b from:(UInteger)i count:(UInteger)n
+{
+    if (i <= n && n - i >= 64) { return [Look marks:b + i count:64]; }
+    UInteger left = n - i; return [Look marks:b + i count:left] | (UInt64)1 << left;
 }
 + (UInteger)high:(const Byte *)b count:(UInteger)n
 {
@@ -292,12 +344,15 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     if (c == 't' || c == 'f' || c == 'n') { return [Look value:b from:i count:n deep:deep]; }
     if (c != '[' && c != '{') { return n + 1; }
     BOOL pairs = c == '{'; Byte close = pairs ? '}' : ']'; UInt64 keys[64] = {0}, seen[4] = {0}; UInteger many = 0;
+    Marks marks = {0, 0, 0};
     i += 1;
     if (i < n && b[i] == close) { return i + 1; }
     for (;;) {
         if (pairs) {
             if (i >= n || b[i] != '"' || many == 64) { return n + 1; }
-            UInteger from = i + 1; i = [Look exactString:b from:from count:n]; if (i >= n) { return n + 1; }
+            UInteger from = i + 1; marks = [Look change:marks in:b from:from count:n]; i = marks.at;
+            if (i >= n) { return n + 1; }
+            i = b[i] == '"' ? i + 1 : [Look exactString:b from:i count:n]; if (i >= n) { return n + 1; }
             // A key that comes twice is written once. Two keys with the same number are most likely the same one: `read:` finds out.
             UInt64 number = (UInt64)(i - from);
             for (UInteger k = from; k < i - 1; k++) { number = (number << 9 | number >> 55) ^ (UInt64)b[k]; }
@@ -308,7 +363,13 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
             if (b[i] != ':') { return n + 1; }
             i += 1;
         }
-        i = [Look exact:b from:i count:n deep:deep + 1]; if (i >= n) { return n + 1; }
+        Byte d = i < n ? b[i] : (Byte)0;
+        if (d == '"') {
+            marks = [Look change:marks in:b from:i + 1 count:n]; i = marks.at; if (i >= n) { return n + 1; }
+            i = b[i] == '"' ? i + 1 : [Look exactString:b from:i count:n];
+        } else if (d >= '0' && d <= '9') { i = [Look exactNumber:b from:i count:n]; }
+        else { i = [Look exact:b from:i count:n deep:deep + 1]; }
+        if (i >= n) { return n + 1; }
         if (b[i] == close) { return i + 1; }
         if (b[i] != ',') { return n + 1; }
         i += 1;
@@ -325,6 +386,7 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     // places are below 2^31 here, and once that is said no step has to be looked at for running over
     if (n > 2147483647 || n < 8 || i > n) { return n; }
     const UInteger last = n - 4;
+    UInt64 there = [Look marks:b from:i count:n]; UInteger base = i;
     UInt64 kinds = 1, marks = 0; UInteger bad = n + 1, hit = many, start = 0; int level = 0; BOOL key = YES;
     for (;;) {
         if (key) {
@@ -332,16 +394,16 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
             Byte q = i < n ? b[i] : (Byte)0;
             if (q != '"') { i = [Look blank:b from:i count:n]; if (i >= n || b[i] != '"') { return bad; } }
             UInteger quote = i; i += 1;
-            if (@available(x86_64, tested)) { if (i < n) { i += [Look stop:b + i count:n - i]; } }
-            else {
-                while (i <= last) {
-                    if (plainLetters[b[i]] == 0) { break; }
-                    if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
-                    if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
-                    if (plainLetters[b[i + 3]] == 0) { i += 3; break; }
-                    i += 4;
+            {
+                // the marks of 64 letters are found together, and those behind `i` are looked up there
+                UInteger d = i - base; UInt64 r = 0;
+                if (d < 64) { r = there >> d; }
+                if (r != 0) { i += (UInteger)__builtin_ctzll(r); }
+                else {
+                    base = d < 64 ? base + 64 : i;
+                    for (;;) { if (base >= n) { return bad; } there = [Look marks:b from:base count:n]; if (there != 0) { break; } base += 64; }
+                    i = base + (UInteger)__builtin_ctzll(there);
                 }
-                while (i < n && plainLetters[b[i]] != 0) { i += 1; }
             }
             if (i >= n) { return bad; }
             if (b[i] != '"') {
@@ -365,16 +427,16 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         if (level == 0) { start = i; marks = 0; }
         if (c == '"') {
             i += 1;
-            if (@available(x86_64, tested)) { if (i < n) { i += [Look stop:b + i count:n - i]; } }
-            else {
-                while (i <= last) {
-                    if (plainLetters[b[i]] == 0) { break; }
-                    if (plainLetters[b[i + 1]] == 0) { i += 1; break; }
-                    if (plainLetters[b[i + 2]] == 0) { i += 2; break; }
-                    if (plainLetters[b[i + 3]] == 0) { i += 3; break; }
-                    i += 4;
+            {
+                // the marks of 64 letters are found together, and those behind `i` are looked up there
+                UInteger d = i - base; UInt64 r = 0;
+                if (d < 64) { r = there >> d; }
+                if (r != 0) { i += (UInteger)__builtin_ctzll(r); }
+                else {
+                    base = d < 64 ? base + 64 : i;
+                    for (;;) { if (base >= n) { return bad; } there = [Look marks:b from:base count:n]; if (there != 0) { break; } base += 64; }
+                    i = base + (UInteger)__builtin_ctzll(there);
                 }
-                while (i < n && plainLetters[b[i]] != 0) { i += 1; }
             }
             if (i >= n) { return bad; }
             if (b[i] == '"') { i += 1; marks = 2; } else { i = [Look string:b from:i count:n]; if (i > n) { return bad; } }
@@ -409,7 +471,46 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     UInteger at = i; while (at < n && (b[at] == ' ' || b[at] == '\n')) { at += 1; }
     return at < n && b[at] == ',' ? at + 1 : i;
 }
-+ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines list:(BOOL)list to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four
++ (int)rows:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many from:(UInteger)from all:(UInteger)all deep:(int)deep
+{
+    if (deep > 9000 || first > n || many > n - first || from > n || all > n - from) { return -1; }
+    for (UInteger i = 0; i < all; i++) {
+        Value x = c[from + i]; BOOL there = NO;
+        for (UInteger j = 0; j < many && !there; j++) {
+            if (c[first + j].kind != x.kind) { continue; }
+            if (x.kind <= VTrue) { there = YES; }
+            else if (x.kind == VNumber) {
+                if (x.len > 1 || c[first + j].len > 1) { return -1; }
+                there = c[first + j].x == x.x;
+            } else if (x.kind == VArray) {
+                Value y = c[first + j]; if (x.len == 0) { there = YES; continue; }
+                if (y.len == 0) { continue; }
+                int r = [Look rows:c count:n first:(UInteger)y.x many:(UInteger)y.len from:(UInteger)x.x all:(UInteger)x.len deep:deep + 1]; if (r < 0) { return -1; }
+                there = r != 0;
+            } else { return -1; }
+        }
+        if (!there) { return 0; }
+    }
+    return 1;
+}
++ (UInteger)put:(UInt64)span of:(const Byte *)b count:(UInteger)n to:(Byte *)to at:(UInteger)at room:(UInteger)room
+{
+    if (at > room || room - at < 64) { return 0; }
+    if (span == 0) { to[at] = 'n'; to[at + 1] = 'u'; to[at + 2] = 'l'; to[at + 3] = 'l'; return 4; }
+    UInteger from = (UInteger)(span >> 32 & 0x3FFFFFFF), end = (UInteger)(span & 0xFFFFFFFF);
+    if (span >> 62 == 0 || end < from || end > n || end - from > 60) { return 0; }
+    UInteger k = end - from;
+    if (span >> 63 == 0) {
+        // digits stand as they are, but for zeros in front and more of them than a number holds
+        if (k > 15 || (k > 1 && b[from] == '0')) { return 0; }
+        for (UInteger j = 0; j < k; j++) { to[at + j] = b[from + j]; }
+        return k;
+    }
+    UInt32 good = 1;
+    for (UInteger j = 0; j < k; j++) { Byte c = b[from + j]; if (j > 0 && j < k - 1) { good &= (UInt32)exactLetters[c]; } to[at + j] = c; }
+    return good == 0 ? 0 : k;
+}
++ (UInteger)fields:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many wanted:(UInteger)wanted shown:(const UInt64 *)shown ask:(Ask)ask raw:(BOOL)raw lines:(BOOL)lines list:(BOOL)list to:(Byte *)to room:(UInteger)room told:(int *)told size:(UInteger)four
 {
     UInteger used = 0, over = 0; int last = -1, behind = 0;
     if (wanted == 0 || wanted > many || four < 4 || room < 80) { return i; }
@@ -438,7 +539,20 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
             if (k > room - 80 || used > room - 80 - k || [Look exact:b from:i count:over deep:0] != over) { break; }
             [Look copy:b from:i many:k count:n to:to at:used room:room];
             used += k; last = VObject;
-        } else if ((UInteger)ask.give < many) {
+        } else if (ask.give == -3) {
+            // an object of some of them
+            UInteger at = used; BOOL good = ask.shown > 0 && (UInteger)ask.shown <= many;
+            for (UInteger k = 0; good && k < (UInteger)ask.shown; k++) {
+                UInt64 one = shown[k]; UInteger key = (UInteger)(one >> 32), size = (UInteger)(one >> 8 & 0xFF), which = (UInteger)(one & 0xFF);
+                if (which >= many || size > 60 || key > n || size > n - key || at > room - 80 || room - 80 - at < 140) { good = NO; break; }
+                to[at] = k == 0 ? '{' : ','; to[at + 1] = '"'; at += 2;
+                for (UInteger j = 0; j < size; j++) { to[at + j] = b[key + j]; }
+                at += size; to[at] = '"'; to[at + 1] = ':'; at += 2;
+                UInteger put = [Look put:spans[which] of:b count:n to:to at:at room:room]; good = put > 0; at += put;
+            }
+            if (!good) { break; }
+            to[at] = '}'; used = at + 1; last = VObject;
+        } else if (ask.give >= 0 && (UInteger)ask.give < many) {
             UInt64 span = spans[ask.give]; UInteger from = (UInteger)(span >> 32 & 0x3FFFFFFF), k = (UInteger)(span & 0xFFFFFFFF) - from;
             if (span == 0) { to[used] = 'n'; to[used + 1] = 'u'; to[used + 2] = 'l'; to[used + 3] = 'l'; used += 4; last = VNull; }
             else if (span >> 62 == 0 || k > 60 || from >= n || k > n - from) { break; }
