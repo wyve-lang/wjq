@@ -5,6 +5,11 @@
 //     ./beside ./wjq contains 1 2000     `contains` on arrays, texts, objects and numbers in each other
 //     ./beside ./wjq turns 1 500         `last(recurse(f))`, and updates that go on from it
 //     ./beside ./wjq branches 1 500      filters with several results in each other, and what is put aside on the way
+//     ./beside ./wjq groups 1 1400       sorting, grouping and the like, each filter with each value
+//     ./beside ./wjq keys 1 100          objects in which keys come twice
+//     ./beside ./wjq orders 1 100        whole numbers of many widths, sorted and grouped
+//     ./beside ./wjq doubles 1 100       how doubles are written
+//     ./beside ./wjq arrays 1 500        arrays, right and broken, from files, texts and arguments
 @interface C : CLibrary
 @symbol("system")
 + (int)run:(String *)command;
@@ -33,8 +38,27 @@
 
 typedef struct { String *options; String *filter; String *input; } Case;
 
+// What `groups` goes through, each filter with each value
+static String *const groupValues[] = {
+    @"null", @"0", @"-0.0", @"3", @"\"ab\"", @"true", @"[]", @"{}", @"[3,1,2]", @"[1,2,3]", @"[3,2,1]", @"[1,1,1]",
+    @"[null,true,\"a\",[1],{\"a\":1},2,nan]", @"{\"a\":1,\"b\":[2]}", @"{\"b\":2,\"a\":{\"c\":3}}", @"[[1,2],[3]]",
+    @"[{\"a\":2,\"b\":1},{\"a\":1,\"b\":2},{\"a\":2,\"b\":3},{\"b\":4}]", @"[[2,1],[1],[1,0]]", @"[\"b\",\"a\",\"c\",\"a\"]", @"[0,-0.0,0]"};
+static String *const groupFilters[] = {
+    @"-.", @"map(-.)", @"reverse", @"sort", @"[.[]]|reverse", @"[.[]]|sort,length", @"[.[]]|sort|reverse", @"[.[]?]|reverse|.,first", @"group_by(.a)",
+    @"group_by(.)", @"sort_by(.a)", @"sort_by(.a,.b)", @"sort_by(.a;.b)?", @"min_by(.a)", @"max_by(.a)", @"unique_by(.a)", @"unique_by(length)",
+    @"unique", @"min,max", @"last(.[])", @"last(.[]|.a)", @"last(.[]?|select(.a?))", @"last(.[]|select(false))", @"last(range(3))",
+    @"last(range(5;0;-2))", @"last(range(0))", @"last(empty)", @"last(range(3)|error)", @"[last(.[]?),1]", @"last(last(.[]))", @"[.[]|[.]]",
+    @"[.[]|.a]", @"[.[]?|.a?]", @"map([.])|map(.[0])", @"[range(length)]", @"[range(length)|.*2]|reverse", @"[range(3)]|reverse as [$a]|$a",
+    @"[.[]] as $x|$x|reverse,$x", @"[[.[]?]|reverse,.]", @"path(last(.[]))", @"path(last(.[]?|.a?))", @"last(.[])=9", @"last|=5", @"to_entries?",
+    @"group_by(.a)|map(length)", @"[.[]?]|group_by(type)", @"map(.a)|sort", @"add", @"any,all", @"[limit(2;.[]?)]", @"first(.[]?)",
+    @"reduce .[] as $x (0;$x)", @"[foreach .[]? as $x (0;.+1)]", @"sort_by(-.a?)", @"sort_by(error(\"x\"))", @"group_by(empty)", @"sort_by(empty)",
+    @"min_by(empty)", @"[.[]|empty]", @"transpose?", @"flatten?", @"[splits(\"a\")?]", @"del(.[0])?", @". as [$a,$b]|[$b,$a]", @"input_line_number",
+    @"range(.)?", @"[range(.;5)]?", @"[range(1;.)]?"};
+
 @interface Made : Object
 @property (strong) Dice *dice;
+// The how manieth case it is
+@property int number;
 - (Case)make:(String *)kind;
 - (String *)repeated:(String *)s times:(int)n;
 - (String *)key:(String *)k;
@@ -47,6 +71,15 @@ typedef struct { String *options; String *filter; String *input; } Case;
 - (Case)shapes;
 - (Case)contains;
 - (Case)turns;
+- (Case)groups;
+- (String *)digits:(int)n;
+- (String *)object:(int)deep;
+- (String *)part:(int)deep;
+- (Case)keys;
+- (Case)orders;
+- (Case)doubles;
+- (String *)array:(int)deep;
+- (Case)arrays;
 - (String *)several:(int)deep;
 - (Case)branches;
 @end
@@ -56,6 +89,11 @@ typedef struct { String *options; String *filter; String *input; } Case;
     if ([kind isEqualToString:@"shapes"]) { return [self shapes]; }
     if ([kind isEqualToString:@"contains"]) { return [self contains]; }
     if ([kind isEqualToString:@"branches"]) { return [self branches]; }
+    if ([kind isEqualToString:@"groups"]) { return [self groups]; }
+    if ([kind isEqualToString:@"keys"]) { return [self keys]; }
+    if ([kind isEqualToString:@"orders"]) { return [self orders]; }
+    if ([kind isEqualToString:@"doubles"]) { return [self doubles]; }
+    if ([kind isEqualToString:@"arrays"]) { return [self arrays]; }
     return [self turns];
 }
 - (String *)repeated:(String *)s times:(int)n
@@ -149,6 +187,83 @@ typedef struct { String *options; String *filter; String *input; } Case;
         default: return [d of:@"(.deep.a.a)? = 1~(.deep.a.a)? |= 2~.deep.a? = 3~(.deep|.a)? += 1"];
     }
 }
+- (Case)groups
+{
+    int values = (int)(sizeof(groupValues) / sizeof(groupValues[0])), filters = (int)(sizeof(groupFilters) / sizeof(groupFilters[0]));
+    return (Case){@"-c", groupFilters[self.number / values % filters], groupValues[self.number % values]};
+}
+// `n` digits, of which the first is not 0
+- (String *)digits:(int)n
+{
+    MutableString *s = [MutableString string]; for (int i = 0; i < n; i++) { [s appendFormat:@"%d", i == 0 ? 1 + [self.dice below:9] : [self.dice below:10]]; } return [s copy];
+}
+- (String *)object:(int)deep
+{
+    Dice *d = self.dice; MutableArray<String *> *parts = [MutableArray array]; int n = [d of:@"0~1~2~3~5~9"].intValue;
+    for (int i = 0; i < n; i++) {
+        String *k = [d of:@"~a~b~ab~ba~aa~k1~k2~abcdefgh~abcdefghi~ibcdefgha~é~long key with blanks~long key with blankt~\\n~\\u0061"]; String *v = [self part:deep + 1];
+        [parts addObject:[String stringWithFormat:@"\"%@\":%@", k, v]];
+    }
+    return [String stringWithFormat:@"{%@}", [parts componentsJoinedByString:@","]];
+}
+- (String *)part:(int)deep
+{
+    Dice *d = self.dice;
+    if (deep < 3 && [d below:10] < 3) { return [self object:deep]; }
+    if (deep >= 3 || ![d oneIn:5]) { return [d of:@"1~1.50~null~\"x\"~\"\\n\"~-0~1e3"]; }
+    MutableArray<String *> *parts = [MutableArray array]; int n = [d below:3];
+    for (int i = 0; i < n; i++) { String *v = [self part:deep + 1]; [parts addObject:v]; }
+    return [String stringWithFormat:@"[%@]", [parts componentsJoinedByString:@","]];
+}
+- (Case)keys
+{
+    MutableArray<String *> *rows = [MutableArray array]; for (int i = 0; i < 200; i++) { String *o = [self object:0]; [rows addObject:o]; }
+    return (Case){@"-c", [self.dice of:@"select(.a|not)~select(.b)~."], [rows componentsJoinedByString:@"\n"]};
+}
+- (Case)orders
+{
+    Dice *d = self.dice; int n = self.number % 40 == 0 ? 20000 : [d of:@"2~65~300"].intValue, wide = 1 + [d below:15]; MutableArray<String *> *all = [MutableArray array];
+    for (int i = 0; i < n; i++) { String *x = [self digits:1 + [d below:wide]]; [all addObject:[d oneIn:20] ? @"0" : [d oneIn:2] ? [@"-" stringByAppendingString:x] : x]; }
+    return (Case){@"-c", @"sort,([to_entries|sort_by(.value)[]|.key]),(group_by(.)|map(length)),unique,([.[]|{a:.,b:1}]|sort_by(.a)|map(.a)),min,max",
+        [String stringWithFormat:@"[%@]", [all componentsJoinedByString:@","]]};
+}
+// How doubles are written
+- (Case)doubles
+{
+    Dice *d = self.dice; MutableArray<String *> *all = [MutableArray array];
+    for (int i = 0; i < 300; i++) {
+        String *m = [self digits:1 + [d below:17]]; int e = [d oneIn:3] ? [d below:600] - 310 : [d below:60] - 30;
+        [all addObject:[String stringWithFormat:@"%@%@%@e%d", [d oneIn:3] ? @"-" : @"", m, [d oneIn:4] ? @".5" : @"", e]];
+    }
+    return (Case){@"-c", [d of:@".*1~[.*1,1]~(.*1|tostring)"], [all componentsJoinedByString:@"\n"]};
+}
+- (String *)array:(int)deep
+{
+    Dice *d = self.dice; MutableArray<String *> *parts = [MutableArray array]; int n = [d of:deep == 0 ? @"0~1~2~3~5~9~70~300" : @"0~1~2~3~5~9~70~4"].intValue;
+    for (int i = 0; i < n; i++) {
+        String *x = [self digits:1 + [d below:11]];
+        if ([d oneIn:4]) {
+            x = [d of:@"0~-3~1.5~01~\"x\"~null~ 7~8 ~1e2~4~ARRAY~OBJECT~"];
+            if ([x isEqualToString:@"ARRAY"]) { x = deep < 3 ? [self array:deep + 1] : @"4"; }
+            else if ([x isEqualToString:@"OBJECT"]) { String *in = deep < 3 ? [self array:deep + 1] : @"1"; x = [String stringWithFormat:@"{\"a\":%@}", in]; }
+        }
+        [parts addObject:x];
+    }
+    return [String stringWithFormat:@"[%@]", [parts componentsJoinedByString:@","]];
+}
+// Arrays of numbers and other things, right and broken, read from files, texts and arguments
+- (Case)arrays
+{
+    Dice *d = self.dice; String *t = [self array:0];
+    if ([d oneIn:8]) { UInteger at = (UInteger)[d below:(int)t.length]; t = [String stringWithFormat:@"%@%@%@", [t substringToIndex:at], [d of:@"]~[~,~x~"], [t substringFromIndex:at + 1]]; }
+    switch ([d below:5]) {
+        case 0: return (Case){@"-Rc", @"fromjson", t};
+        case 1: return (Case){@"-Rc", @"try fromjson catch \"no\"", t};
+        case 2: return (Case){@"-cn --argjson a \"$(cat $i.i)\"", @"$a", t};
+        case 3: { String *more = [self array:0]; return (Case){@"-c -s", @".", [String stringWithFormat:@"%@ %@", t, more]}; }
+        default: return (Case){@"-c", [d of:@".~.[0]~length~map(.)~[.[]?]|sort~tojson~.,length"], t};
+    }
+}
 - (String *)several:(int)deep
 {
     Dice *d = self.dice; String *leaf = [d of:@".~.[]?~1,2~[.]~{a:.}~{a:(1,[2]),b:.}~[1,[2,{b:3}]]~range(3)~.a?~[.[]?]~..~{\"k\":[.,.]}~(1,[2],{c:[3]})~empty~[range(3)|[.]]"];
@@ -204,17 +319,17 @@ typedef struct { String *options; String *filter; String *input; } Case;
 
 int main(void)
 {
-    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches SEED N"); return 2; }
+    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays SEED N"); return 2; }
     String *kind = [ProcessInfo argumentAtIndex:2]; int n = [[ProcessInfo argumentAtIndex:4] intValue];
     Made *made = [Made new]; made.dice = [Dice new]; made.dice.state = (UInt64)[[ProcessInfo argumentAtIndex:3] intValue] * 7919 + 88172645463325252;
     String *folder = @"beside.tmp";
     [C run:@"rm -rf beside.tmp && mkdir beside.tmp"];
     for (int i = 0; i < n; i++) {
-        Case c = [made make:kind]; String *at = [String stringWithFormat:@"%@/%d", folder, i];
+        made.number = i; Case c = [made make:kind]; String *at = [String stringWithFormat:@"%@/%d", folder, i];
         if (![c.options writeToFile:[at stringByAppendingString:@".o"]] || ![c.filter writeToFile:[at stringByAppendingString:@".f"]] || ![c.input writeToFile:[at stringByAppendingString:@".i"]]) { Log(@"cannot write %@", at); return 2; }
     }
     // each for five seconds at most; what a program that ran out of time printed says nothing
-    [@"i=$2; for w in jq \"$1\"; do n=${w##*/}; perl -e 'alarm 5; exec @ARGV' \"$w\" $(cat $i.o) -f $i.f < $i.i > $i.$n.out 2> $i.$n.err; echo $? > $i.$n.rc; done\n" writeToFile:@"beside.tmp/one.sh"];
+    [@"i=$2; for w in jq \"$1\"; do n=${w##*/}; eval \"perl -e 'alarm 5; exec @ARGV' \\\"$w\\\" $(cat $i.o) -f $i.f\" < $i.i > $i.$n.out 2> $i.$n.err; echo $? > $i.$n.rc; done\n" writeToFile:@"beside.tmp/one.sh"];
     String *own = [ProcessInfo argumentAtIndex:1];
     // once by itself first: macOS looks through a program that it has not seen, which takes longer than any filter here
     int rc = [C run:[String stringWithFormat:@"cp '%@' beside.tmp/own && beside.tmp/own -n 1 > beside.tmp/log && seq 0 %d | xargs -P 4 -I{} sh beside.tmp/one.sh beside.tmp/own beside.tmp/{} 2> beside.tmp/log", own, n - 1]];

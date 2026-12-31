@@ -42,16 +42,12 @@ python3 tests/pieces.py ./wjq                # large, broken and odd input
 python3 tests/fields.py ./wjq                # some fields of random input, and odd spellings
 python3 tests/rows.py ./wjq 1 500            # filters on a few keys over many lines, odd and broken ones among them
 python3 tests/stream.py ./wjq 1 500          # `.[] | f` over random arrays, whole and broken
-python3 tests/groups.py ./wjq                # sorting, grouping and the like on many values
 python3 tests/steps.py ./wjq 1 500           # random arithmetic over arrays
 python3 tests/loops.py ./wjq 1 500           # random loops, joins, texts in JSON and entries
 python3 tests/letters.py ./wjq 1 400         # bytes that are no letters
 python3 tests/gathers.py ./wjq 1 2000        # arrays in arrays, errors and `limit` in the middle of one
-wyvec exe tests/beside.wyv -o beside; for k in shapes contains turns branches; do ./beside ./wjq $k 1 500; done    # random filters beside jq
+wyvec exe tests/beside.wyv -o beside; for k in shapes contains turns branches groups keys orders doubles arrays; do ./beside ./wjq $k 1 500; done    # beside jq: see the file
 python3 tests/asks.py ./wjq 1 800            # `.k` and `select(.k < 5) | …` over many objects, also broken ones
-python3 tests/doubles.py ./wjq 1             # how doubles are written
-python3 tests/keys.py ./wjq 1                # keys that come twice
-python3 tests/orders.py ./wjq                # whole numbers of many widths, sorted and grouped
 python3 tests/owned.py ./wjq                 # random filters that change objects while older states are held
 tests/race38.sh FOLDER wjq=./wjq NAME=PATH…  # on x86-64 Linux: 38 filters, against other programs
 ```
