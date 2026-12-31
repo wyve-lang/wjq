@@ -24,7 +24,7 @@
 //     ./beside ./wjq fields 1 300        filters that look at some fields only, over rows with odd keys and values
 //     ./beside ./wjq raw 1 1428          one value after the other, given on as it is written
 //     ./beside ./wjq pieces 1 482        inputs that are odd, broken, long, or cut where a piece ends, and several files
-//     ./beside ./wjq tests/filters.txt 1 85, or tests/errors.txt 1 207: the filters in a file, one in each line
+//     ./beside ./wjq tests/filters.txt 1 89, or tests/errors.txt 1 207: the filters in a file, one in each line
 #import "Dice.wyv"
 #import "Steps.wyv"
 #import "Objects.wyv"

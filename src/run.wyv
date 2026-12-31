@@ -288,7 +288,7 @@
     int at = (int)self.cells.count;
     for (int j = start; j < end; j += 64) {
         Value piece[64]; int many = MIN(64, end - j);
-        for (int i = 0; i < many; i++) { piece[i] = self.cells[from + self.places[first + j + i]]; }
+        [Look pick:self.cells count:self.cells.count first:(UInteger)from places:self.places count:self.places.count from:(UInteger)(first + j) many:(UInteger)many into:piece room:64];
         if (many == 64) { [self.cells addObjectsFromArray:piece]; } else { for (int i = 0; i < many; i++) { [self.cells addObject:piece[i]]; } }
     }
     return (Value){VArray, n, at};
@@ -1229,6 +1229,8 @@
             if (f == NSortBy) { return [self sort:v by:keys]; }
             int first = [self ordered:keys], start = 0;
             for (int i = 0; i < v.len; i++) {
+                // the rest of a run of one number is no news
+                if (i > start) { int on = (int)[Look run:self.cells count:self.cells.count first:(UInteger)keys.x places:self.places count:self.places.count from:(UInteger)(i - 1) to:(UInteger)v.len at:(UInteger)first]; if (on > i) { i = on; if (i >= v.len) { break; } } }
                 BOOL same = i > 0 && [self is:self.cells[(int)keys.x + self.places[first + i - 1]] sameAs:self.cells[(int)keys.x + self.places[first + i]]];
                 if (f == NGroupBy) {
                     if (i > 0 && !same) {
@@ -1246,6 +1248,7 @@
             if (v.len == 0) { return null; }
             Value keys = f == NMin || f == NMax ? v : self.bareKeys ? a : [self bare:a], q = self.cells[(int)keys.x]; int best = 0;
             BOOL least = f == NMin || f == NMinBy, plain = q.kind == VNumber && q.x == q.x; double most = q.x;
+            int known = [Look end:self.cells count:self.cells.count first:(UInteger)keys.x many:(UInteger)keys.len least:least]; if (known >= 0 && known < v.len) { return [self slot:v at:known]; }
             for (int i = 1; i < v.len; i++) {
                 Value p = self.cells[(int)keys.x + i]; int c = 0;
                 if (plain && p.kind == VNumber) {

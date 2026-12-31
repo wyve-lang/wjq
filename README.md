@@ -100,7 +100,7 @@ for k in shapes contains turns branches groups keys orders doubles arrays steps 
 done
 ./beside ./wjq raw 1 1428                    # one value after the other, as it is written
 ./beside ./wjq pieces 1 482                  # large, broken and odd input, and several files
-./beside ./wjq tests/filters.txt 1 85        # small filters
+./beside ./wjq tests/filters.txt 1 89        # small filters
 ./beside ./wjq tests/errors.txt 1 207        # what is said when something is wrong
 wyvec exe tests/suite.wyv -o suite && ./suite ./wjq   # jq's own tests, all 860
 tests/race38.sh FOLDER wjq=./wjq NAME=PATH…  # on x86-64 Linux: 38 filters, against other programs

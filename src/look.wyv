@@ -4,6 +4,9 @@
 // passed, or more than `n` where it is not plainly JSON: then `read:` goes over it again and says what is wrong.
 // The marks of the 64 letters from `base` on, and the place of the one that was looked for
 typedef struct { UInteger base; UInt64 there; UInteger at; } Marks;
+// Numbers: are all of them numbers, in order, the other way round, whole and small; the least and the largest
+typedef struct { BOOL plain; BOOL up; BOOL down; BOOL whole; double low; double high; } Row;
+
 @interface Look
 @bounds(b: n)
 + (UInteger)blank:(const Byte *)b from:(UInteger)i count:(UInteger)n;
@@ -89,6 +92,19 @@ typedef struct { UInteger base; UInt64 there; UInteger at; } Marks;
 // long numbers or too many arrays in each other: those are looked at in another way.
 @bounds(c: n)
 + (int)rows:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many from:(UInteger)from all:(UInteger)all deep:(int)deep;
+// Which of the `many` values from `first` on is the least, or else the largest: the first of those that are the same, or else the last. -1 if not all
+// are numbers that a double tells apart.
+@bounds(c: n)
++ (int)end:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many least:(BOOL)least;
+// What there is to know of numbers before they are put in order
+@bounds(c: n)
++ (Row)row:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many;
+// Up to where the keys are the same number as the one at `i`, in the order of `places`
+@bounds(c: n, p: m)
++ (UInteger)run:(const Value *)c count:(UInteger)n first:(UInteger)first places:(const int *)p count:(UInteger)m from:(UInteger)i to:(UInteger)end at:(UInteger)start;
+// 64 values by their places
+@bounds(c: n, p: m, out: room)
++ (void)pick:(const Value *)c count:(UInteger)n first:(UInteger)first places:(const int *)p count:(UInteger)m from:(UInteger)i many:(UInteger)many into:(Value *restrict)out room:(UInteger)room;
 // The place after the value at `i` if it is written just as `write:indent:` would write it on one line, or more than `n`
 @bounds(b: n)
 + (UInteger)exact:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
@@ -598,5 +614,48 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         }
     }
     return [Look value:b from:i count:n deep:deep];
+}
++ (int)end:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many least:(BOOL)least
+{
+    if (many == 0 || first > n || many > n - first) { return -1; }
+    Value v = c[first]; if (v.kind != VNumber || v.x != v.x) { return -1; }
+    double most = v.x; int best = 0, len = v.len;
+    for (UInteger i = 1; i < many; i++) {
+        Value q = c[first + i]; if (q.kind != VNumber) { return -1; }
+        double x = q.x;
+        if (least ? x > most : x < most) { continue; }
+        if (x == most) { if (len != 0 || q.len != 0) { return -1; } if (least) { continue; } } else if (x != x) { return -1; }
+        most = x; best = (int)i; len = q.len;
+    }
+    return best;
+}
++ (Row)row:(const Value *)c count:(UInteger)n first:(UInteger)first many:(UInteger)many
+{
+    Row r = {NO, YES, YES, YES, 0, 0}; if (many == 0 || first > n || many > n - first) { return r; }
+    Value v = c[first]; double last = v.x, low = last, high = last; BOOL up = YES, down = YES, whole = YES;
+    for (UInteger i = 0; i < many; i++) {
+        Value q = c[first + i]; double x = q.x;
+        if (q.kind != VNumber || x != x) { return r; }
+        if (last > x) { up = NO; } else if (i > 0) { down = NO; }
+        if (x < low) { low = x; } if (x > high) { high = x; }
+        if (!(fabs(x) < 2147483648.0)) { whole = NO; } else if ((double)(int)x != x) { whole = NO; }
+        last = x;
+    }
+    return (Row){YES, up, down, whole, low, high};
+}
++ (UInteger)run:(const Value *)c count:(UInteger)n first:(UInteger)first places:(const int *)p count:(UInteger)m from:(UInteger)i to:(UInteger)end at:(UInteger)start
+{
+    if (end > m || start > m - end || i >= end) { return i; }
+    UInteger at = first + (UInteger)p[start + i]; if (at >= n) { return i; }
+    Value v = c[at]; if (v.kind != VNumber || v.len != 0) { return i; }
+    for (UInteger j = i + 1; j < end; j++) {
+        UInteger k = first + (UInteger)p[start + j]; if (k >= n) { return j; }
+        Value q = c[k]; if (q.kind != VNumber || q.len != 0 || q.x != v.x) { return j; }
+    }
+    return end;
+}
++ (void)pick:(const Value *)c count:(UInteger)n first:(UInteger)first places:(const int *)p count:(UInteger)m from:(UInteger)i many:(UInteger)many into:(Value *restrict)out room:(UInteger)room
+{
+    for (UInteger j = 0; j < many && j < room; j++) { out[j] = c[first + (UInteger)p[i + j]]; }
 }
 @end
