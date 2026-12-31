@@ -87,3 +87,6 @@ reduce range(20) as $x ([]; . + [$x + .[-1]])
 [nan,1,2],[1,nan],["a",1],[100000000000000000001,100000000000000000002],[]|min,max
 [range(200)|{a:(.%3),b:.}]|group_by(.a)|map(map(.b)|add)
 [1,1,"a","a",null,null,1,1.5,70000,-3]|group_by(.),unique
+[limit(3;1,2,3,4)],[limit(1;1,error("x"))],[last(limit(2;1,2,3)),9],[1,empty,2,(3,4)]
+[limit(5;[0]|recurse([.]))],[limit(3;(1,2),(3,4))],[label $f|1,2,break $f,3],last(empty,empty),last(1,2,empty)
+[(1,"a",null,[2])|try error catch .],[range(3)|try (if .==1 then error else . end) catch "c"],(try (1,error("x"),2) catch .)

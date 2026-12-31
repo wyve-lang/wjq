@@ -490,6 +490,7 @@
                 return r;
             }
             case ONative: {
+                if (d.c == 0 && (d.a == (int)NError || d.a == (int)NErrorNow)) { self.wrong = v; self.state = 1; return none; }
                 Value a = none, b = none;
                 if (d.c > 0) { a = [self arg:self.kids[d.b] of:v env:env]; if (self.state != 0) { return none; } }
                 if (d.c > 1) { b = [self arg:self.kids[d.b + 1] of:v env:env]; if (self.state != 0) { return none; } }
@@ -537,7 +538,22 @@
                 case OPipe:
                     if (p.kind == VNone && self.nodes[d.a].most != 0) { v = [self arg:d.a of:v env:env]; if (v.kind == VNone) { mode = MBack; } n = d.b; break; }
                     k = [self then:(Then){.kind = KPipe, .node = d.b, .next = k, .env = env}]; n = d.a; break;
-                case OComma: [self leave:WEval node:d.b of:v at:p env:env then:k i:0]; n = d.a; break;
+                case OComma: {
+                    // a first part with one result, for something that only puts it away: the rest needs no way back to it
+                    if (p.kind == VNone && self.nodes[d.a].most != 0) {
+                        Then t = self.thens[k]; int to = t.kind == KLimit ? t.next : k; Kont last = t.kind == KLimit ? self.thens[to].kind : t.kind;
+                        if (last == KCollect || last == KLast || last == KPrint) {
+                            int cells = (int)self.cells.count; Value x = [self arg:d.a of:v env:env]; if (self.state != 0) { break; }
+                            n = d.b; if (x.kind == VNone) { break; }
+                            if (t.kind == KLimit) { self.thens[k].count = t.count - 1; if (t.count <= 1) { [self cutWays:t.i]; mode = MBack; } }
+                            if (last == KCollect) { [self collect:x then:to]; } else if (last == KPrint) { [self print:x]; }
+                            else { self.thens[to].v = x; self.thens[to].p = none; [self hold:x]; self.thens[to].count = 1; }
+                            if ((int)self.cells.count > cells) { [self goBack:cells]; }
+                            break;
+                        }
+                    }
+                    [self leave:WEval node:d.b of:v at:p env:env then:k i:0]; n = d.a; break;
+                }
                 case OIf:
                     if (self.nodes[d.a].one != 0) { Value c = [self one:d.a of:v env:env]; n = [Machine isTrue:c] ? d.b : d.c; break; }
                     k = [self then:(Then){.kind = KPipe, .node = n, .next = k, .env = env, .i = 1, .v = v, .p = p}]; n = d.a; p = none; break;
