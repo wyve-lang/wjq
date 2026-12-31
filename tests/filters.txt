@@ -90,3 +90,32 @@ reduce range(20) as $x ([]; . + [$x + .[-1]])
 [limit(3;1,2,3,4)],[limit(1;1,error("x"))],[last(limit(2;1,2,3)),9],[1,empty,2,(3,4)]
 [limit(5;[0]|recurse([.]))],[limit(3;(1,2),(3,4))],[label $f|1,2,break $f,3],last(empty,empty),last(1,2,empty)
 [(1,"a",null,[2])|try error catch .],[range(3)|try (if .==1 then error else . end) catch "c"],(try (1,error("x"),2) catch .)
+def f($n): $n, (if $n < 5 then f($n + 1) else empty end); [f(0)]
+def f($n): if $n < 5 then (f($n + 1), $n) else $n end; [f(0)]
+def f($a; $b): if $a > 9 then [$a, $b] else f($a + 1; $b + $a) end; f(0; 0)
+def f($a; $b): if $a > 4 then [$a, $b] else f($b; $a + 1) end; f(0; 1)
+def f($n; g): if $n > 5 then g else f($n + 1; g + $n) end; f(0; 1)
+def f($n): def g: $n; if $n > 5 then g else f(g + 1) end; f(0)
+def f($n): def g($m): if $m > 3 then $n + $m else g($m + 1) end; if $n > 5 then g(0) else f($n + 1) end; f(0)
+def f($n): $n as $m | if $n > 5 then $m else f($m + 1) end; f(0)
+def f($n): [range($n)] as [$a, $b] | if $n > 5 then [$a, $b, $n] else f($n + 1) end; f(0)
+[range(3) as $i | def f($n): if $n > 5 then [$i, $n] else f($n + $i + 1) end; f(0)]
+[label $out | def f($n): $n, (if $n > 3 then break $out else f($n + 1) end); f(0)]
+reduce range(5) as $i (0; def f($n): if $n > 5 then $n else f($n + 1) end; . + f($i))
+[foreach range(4) as $i (0; def f($n): if $n > 5 then $n + $i else f($n + 1) end; . + f($i); [$i, .])]
+def f($n): try (if $n > 4 then error($n) else f($n + 1) end) catch . + 1; f(0)
+def f($n): if $n > 4 then error({a: $n}) else f($n + 1) end; try f(0) catch .
+def f($n): (1, 2) as $x | if $n > 2 then [$n, $x] else f($n + $x) end; [f(0)]
+def f($n): first(range($n; 9)) as $x | if $n > 5 then $x else f($n + 1) end; f(0)
+def f($n): if $n > 5 then $n else (f($n + 1) | . + $n) end; f(0)
+def f($n): if $n > 5 then "x" else f($n + 1) + "\($n)" end; f(0)
+def f($n): if $n > 3 then [] else [f($n + 1), $n] end; f(0)
+def f($n): if $n > 3 then {} else {a: f($n + 1), b: $n} end; f(0)
+def f($a; $b): if $a > 3 then [$a, $b] else f($a + 1, $a + 2; $b + 1) end; [f(0; 0)]
+def e($n): if $n == 0 then true else ($n - 1) as $m | def o($k): if $k == 0 then false else e($k - 1) end; o($m) end; [e(4), e(7)]
+[limit(3; def f($n): $n, f($n + 1); f(0))]
+def f($n): if $n > 5 then . else (.[$n] = $n | f($n + 1)) end; [] | f(0)
+[1, 2, 3] | def f($n): if $n > 2 then .[] |= . + $n else f($n + 1) end; f(0)
+[[1, 2], [3]] | path(def f($n): if $n > 1 then .[0][1] else f($n + 1) end; f(0))
+def f($n; g): if $n > 3 then [g] else f($n + 1; g, $n) end; f(0; 7)
+def f(g; $n): if $n > 3 then [g] else f(g + 1; $n + 1) end; f($__loc__.line; 0)

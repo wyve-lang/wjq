@@ -32,7 +32,7 @@
 + (BOOL)isTrue:(Value)v { return v.kind > VFalse; }
 - (int)then:(Then)t
 {
-    int i = self.thensUsed;
+    int i = self.thensUsed; self.envsHeld = self.envsUsed;
     if (i < (int)self.thens.count) { self.thens[i] = t; } else { [self.thens addObject:t]; }
     self.thensUsed = i + 1;
     return i;
@@ -508,6 +508,7 @@
 - (void)cutWays:(int)n { while ((int)self.ways.count > n) { [self.ways removeLastObject]; } }
 - (void)leave:(int)kind node:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k i:(int)i
 {
+    self.envsHeld = self.envsUsed;
     [self.ways addObject:(Way2){kind, n, env, k, i, self.envsUsed, self.thensUsed, (int)self.cells.count, v, p}];
 }
 // What was made since there were `n` cells was for results that are dealt with, but for what was put aside: in `found`, or as what a
@@ -563,6 +564,14 @@
                         // most often each argument is a filter, which is not looked at yet, or has one value
                         Function f = self.functions[d.a]; int next = [self up:env by:d.d]; BOOL plain = YES;
                         for (int j = 0; j < d.c; j++) { if ((f.dollars >> j & 1) != 0 && self.nodes[self.kids[d.b + j]].one == 0) { plain = NO; } }
+                        if (plain && f.dollars == (1 << d.c) - 1) {
+                            // values only, and nobody comes back to what called: a function that calls itself last needs no more room each time
+                            Value x = [self arg:self.kids[d.b] of:v env:env], y = none; if (d.c == 2 && self.state == 0) { y = [self arg:self.kids[d.b + 1] of:v env:env]; }
+                            if (self.state != 0) { break; }
+                            self.envsUsed = MIN(self.envsUsed, MAX(self.envsHeld, next + 1));
+                            next = [self push:(Env){x, -1, 0, next}]; if (d.c == 2) { next = [self push:(Env){y, -1, 0, next}]; }
+                            env = next; n = f.body; break;
+                        }
                         if (plain) {
                             for (int j = 0; j < d.c && self.state == 0; j++) {
                                 int arg = self.kids[d.b + j];
@@ -802,7 +811,7 @@
             }
           } else {
             int last = (int)self.ways.count - 1; Way2 w = self.ways[last];
-            self.envsUsed = w.envs; self.thensUsed = w.thens; k = w.next;
+            self.envsUsed = w.envs; self.envsHeld = w.envs; self.thensUsed = w.thens; k = w.next;
             if ((int)self.cells.count > w.cells && (int)self.cells.count > self.held) { [self goBack:w.cells]; }
             switch (w.kind) {
                 case WDone: [self.ways removeLastObject]; return 0;
@@ -847,7 +856,7 @@
             [self.ways removeLastObject];
             if (w.kind == WDone) { self.envsUsed = w.envs; self.thensUsed = w.thens; return 1; }
             if (w.kind != WTry) { break; }
-            self.state = 0; self.envsUsed = w.envs; self.thensUsed = w.thens;
+            self.state = 0; self.envsUsed = w.envs; self.envsHeld = w.envs; self.thensUsed = w.thens;
             Node d = self.nodes[w.node];
             if (d.b < 0) { mode = MBack; break; }
             n = d.b; env = w.env; k = w.next; mode = MEval;

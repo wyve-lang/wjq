@@ -20,6 +20,8 @@
 @property MutableArray<Way2> *ways;
 @property MutableArray<Env> *envs;
 @property int envsUsed;
+// Up to where `envs` may be asked for by what waits: ways back, what gets the results, and who called `eval`
+@property int envsHeld;
 @property MutableArray<Upd> *upds;
 @property MutableArray<Scope> *scopes;
 @property MutableArray<Function> *functions;
