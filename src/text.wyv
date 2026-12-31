@@ -518,7 +518,7 @@
     Byte c = self.bytes[from]; int a = self.inputAt, b = self.inputEnd; BOOL good = NO;
     if (c == '\'') { return @"Invalid string literal; expected \", but got '"; }
     self.inputAt = from; self.inputEnd = to;
-    BOOL named = c == 't' || c == 'f' || (c == 'n' && !(to - from == 3 && self.bytes[from + 1] == 'a'));
+    BOOL named = c == 't' || c == 'f' || (c == 'n' && to - from > 1 && self.bytes[from + 1] == 'u');
     if (named) { good = [self word:c == 't' ? @"true" : c == 'f' ? @"false" : @"null"]; } else { [self readNumber]; good = self.state == 0; self.state = 0; }
     good = good && self.inputAt == to; self.inputAt = a; self.inputEnd = b;
     return good ? @"" : named ? @"Invalid literal" : @"Invalid numeric literal";

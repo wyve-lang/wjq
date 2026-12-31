@@ -18,10 +18,14 @@
 //     ./beside ./wjq asks 1 500          `.k` and `select(.k < 5) | …` over many objects, down to what the errors say
 //                                        (about one in 100 has the line after the right one, where jq's piece of a line goes over the edge of ours)
 //     ./beside ./wjq owned 1 400         objects that are changed over and over while older states are still held
+//     ./beside ./wjq letters 1 400       bytes that are no letters, in files, pipes and arguments, short and over the edge of a piece
+//                                        (where a letter is cut short by `\n` at the end of a string, jq drops the newline too, and wjq keeps it)
+//     ./beside ./wjq lines 1 400         which file and line an error names, over several files
 #import "Dice.wyv"
 #import "Steps.wyv"
 #import "Objects.wyv"
 #import "Updates.wyv"
+#import "Letters.wyv"
 
 @interface C : CLibrary
 @symbol("system")
@@ -89,6 +93,9 @@ static String *const groupFilters[] = {
     if ([kind isEqualToString:@"stream"]) { return [o stream]; }
     if ([kind isEqualToString:@"asks"]) { return [o asks]; }
     if ([kind isEqualToString:@"owned"]) { Updates *u = [Updates new]; u.dice = self.dice; u.calls = [MutableArray array]; return [u owned]; }
+    Letters *l = [Letters new]; l.dice = self.dice;
+    if ([kind isEqualToString:@"letters"]) { return [l letters]; }
+    if ([kind isEqualToString:@"lines"]) { return [l lines]; }
     Steps *s = [Steps new]; s.dice = self.dice;
     return [s make:kind];
 }
@@ -315,7 +322,7 @@ static String *const groupFilters[] = {
 
 int main(void)
 {
-    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays|steps|loops|gathers|rows|stream|asks|owned SEED N"); return 2; }
+    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays|steps|loops|gathers|rows|stream|asks|owned|letters|lines SEED N"); return 2; }
     String *kind = [ProcessInfo argumentAtIndex:2]; int n = [[ProcessInfo argumentAtIndex:4] intValue];
     Made *made = [Made new]; made.dice = [Dice new]; made.dice.state = (UInt64)[[ProcessInfo argumentAtIndex:3] intValue] * 7919 + 88172645463325252;
     String *folder = @"beside.tmp";
@@ -325,7 +332,7 @@ int main(void)
         if (![c.options writeToFile:[at stringByAppendingString:@".o"]] || ![c.filter writeToFile:[at stringByAppendingString:@".f"]] || ![c.input writeToFile:[at stringByAppendingString:@".i"]]) { Log(@"cannot write %@", at); return 2; }
     }
     // each for five seconds at most; what a program that ran out of time printed says nothing
-    [@"i=$2; for w in jq \"$1\"; do n=${w##*/}; eval \"perl -e 'alarm 5; exec @ARGV' \\\"$w\\\" $(cat $i.o) -f $i.f\" < $i.i > $i.$n.out 2> $i.$n.err; echo $? > $i.$n.rc; done\n" writeToFile:@"beside.tmp/one.sh"];
+    [@"i=$2; f=\"-f $i.f\"; case $(cat $i.o) in *' -f '*) f=;; esac; for w in jq \"$1\"; do n=${w##*/}; eval \"perl -e 'alarm 5; exec @ARGV' \\\"$w\\\" $(cat $i.o) $f\" < $i.i > $i.$n.out 2> $i.$n.err; echo $? > $i.$n.rc; done\n" writeToFile:@"beside.tmp/one.sh"];
     String *own = [ProcessInfo argumentAtIndex:1];
     // once by itself first: macOS looks through a program that it has not seen, which takes longer than any filter here
     int rc = [C run:[String stringWithFormat:@"cp '%@' beside.tmp/own && beside.tmp/own -n 1 > beside.tmp/log && seq 0 %d | xargs -P 4 -I{} sh beside.tmp/one.sh beside.tmp/own beside.tmp/{} 2> beside.tmp/log", own, n - 1]];
@@ -343,7 +350,7 @@ int main(void)
         BOOL counts = [@[@"steps", @"loops", @"rows", @"stream", @"asks"] containsObject:kind];
         Array<String *> *said = [got[5] componentsSeparatedByString:@"\n"]; Array<String *> *also = [got[6] componentsSeparatedByString:@"\n"];
         BOOL asMany = !counts || said.count == also.count;
-        if ([kind isEqualToString:@"asks"]) { asMany = [got[5] isEqualToString:[got[6] stringByReplacingOccurrencesOfString:@"wjq: " withString:@"jq: "]]; }
+        if ([kind isEqualToString:@"asks"] || [kind isEqualToString:@"lines"]) { asMany = [got[5] isEqualToString:[got[6] stringByReplacingOccurrencesOfString:@"wjq: " withString:@"jq: "]]; }
         if (asMany && [got[0] isEqualToString:got[2]] && [got[1] isEqualToString:got[3]]) { same += 1; if ([got[1] isEqualToString:@"0\n"]) { results += 1; } continue; }
         wrong += 1; if (wrong > 5) { continue; }
         Log(@"%d: %@", i, got[4]);

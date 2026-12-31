@@ -551,7 +551,8 @@ static String *const monthNames[] = {@"January", @"February", @"March", @"April"
         case NStderr: { Value s = v.kind == VString ? v : [self json:v]; [self complain:[self plain:s]]; return v; }
         case NInputLine: return [self number:self.fileAt.count == 0 || self.inputAt == self.inputStart ? 0 : [self line]];
         case NNothing:
-            if (self.fileAt.count == 0 || self.inputAt == self.inputStart || self.fileNames.count == 0) { return null; }
+            if (self.fileAt.count == 0 || self.inputAt == self.inputStart) { return null; }
+            if (self.fileNames.count == 0) { return [self text:@"<stdin>"]; }
             [self line]; return [self text:self.fileNames[self.filesPassed - 1]];
         case NNothingElse: return null;
         case NHasDecimals: case NHasLiterals: return [self truth:YES];

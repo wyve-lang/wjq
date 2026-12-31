@@ -1,0 +1,75 @@
+// Texts with bytes that are no letters, and errors with the lines they are in
+
+#import "Dice.wyv"
+
+@interface Letters : Object
+@property (strong) Dice *dice;
+/// One byte after the other, by their numbers in hexadecimal digits: `e381`
+- (String *)bytes:(String *)digits;
+- (String *)times:(int)n of:(String *)s;
+- (String *)word;
+- (String *)value:(int)deep;
+- (Case)letters;
+- (Case)lines;
+@end
+@implementation Letters
+- (String *)bytes:(String *)digits
+{
+    MutableString *out = [MutableString string]; int high = 0;
+    for (UInteger i = 0; i < digits.length; i++) {
+        int c = (int)digits[i], n = c >= 'a' ? c - 'a' + 10 : c - '0';
+        if (i % 2 == 0) { high = n; } else { [out appendFormat:@"%c", (Byte)(high * 16 + n)]; }
+    }
+    return [out copy];
+}
+- (String *)times:(int)n of:(String *)s
+{
+    MutableString *out = [MutableString string]; for (int i = 0; i < n; i++) { [out appendString:s]; } return [out copy];
+}
+- (String *)word
+{
+    Dice *d = self.dice; MutableString *out = [MutableString string]; int n = [d below:7];
+    for (int i = 0; i < n; i++) {
+        if ([d below:10] < 3) { [out appendString:[self bytes:[d of:@"ff~c080~e3~e381~eda080~f5808080~f09d84~80~c3~f4908080~e08080"]]]; }
+        else { [out appendString:[d of:@"é~日本~𝄞~a~xyz~\\u3042~\\n~ "]]; }
+    }
+    return [out copy];
+}
+- (String *)value:(int)deep
+{
+    Dice *d = self.dice; int k = [d below:deep < 2 ? 6 : 3]; if (k < 3) { return [String stringWithFormat:@"\"%@\"", [self word]]; }
+    if (k == 3) { return [String stringWithFormat:@"%d", [d below:99]]; }
+    MutableArray<String *> *all = [MutableArray array]; int n = [d below:4];
+    for (int i = 0; i < n; i++) {
+        String *key = k == 4 ? @"" : [String stringWithFormat:@"\"%@\":", [d oneIn:2] ? @"a" : [self word]];
+        [all addObject:[key stringByAppendingString:[self value:deep + 1]]];
+    }
+    String *inside = [all componentsJoinedByString:@","]; return k == 4 ? [String stringWithFormat:@"[%@]", inside] : [String stringWithFormat:@"{%@}", inside];
+}
+- (Case)letters
+{
+    Dice *d = self.dice;
+    if ([d oneIn:8]) { return (Case){@"-cn --arg x \"$(cat $i.i)\"", @"$x,($x|length)", [self word]}; }
+    MutableArray<String *> *all = [MutableArray array]; int n = 1 + [d below:7]; for (int i = 0; i < n; i++) { [all addObject:[self value:0]]; }
+    String *t = [all componentsJoinedByString:[d below:5] > 0 ? @"\n" : @" "];
+    if ([d oneIn:10]) { t = [String stringWithFormat:@"\"%@\"\n%@", [self times:65536 * ([d oneIn:3] ? 4 : 1) - [d below:9] - 3 of:@"p"], t]; }
+    else if ([d oneIn:10]) { String *long1 = [self times:262144 - [d below:12] - 6 of:@"p"]; t = [String stringWithFormat:@"{\"a\":\"%@%@\"}\n%@", long1, [self word], t]; }
+    if ([d oneIn:10]) { t = [t stringByAppendingString:[self bytes:[d of:@"ff~e3~e381~f09d84~80~c3"]]]; }
+    String *f = [d of:@".~.a?~keys?~length?~[..|strings]~tojson~[.[]?]~(.a?|explode)?~select(.a? != 1)~ascii_downcase?~input_line_number~try error catch ."];
+    String *how = [d of:@"-c~-r~-cS~-ca~-R~-Rs~-c~-c"]; if ([d below:10] < 6) { how = [how stringByAppendingString:[d oneIn:4] ? @" -f $i.f $i.i $i.i" : @" -f $i.f $i.i"]; }
+    return (Case){how, f, t};
+}
+- (Case)lines
+{
+    Dice *d = self.dice; int n = [d oneIn:8] ? [d below:4000] : [d below:6]; MutableArray<String *> *rows = [MutableArray array];
+    for (int i = 0; i < n; i++) {
+        String *v = [d of:@"N~\"s\"~null~X"]; if ([v isEqualToString:@"N"]) { v = [String stringWithFormat:@"%d", [d below:5]]; }
+        if ([v isEqualToString:@"X"]) { v = [String stringWithFormat:@"\"%@\"", [self times:[d below:300] of:@"x"]]; }
+        [rows addObject:[d oneIn:3] ? [String stringWithFormat:@"{\n \"a\": %@\n}", v] : [String stringWithFormat:@"{\"a\": %@}", v]];
+    }
+    String *t = [[rows componentsJoinedByString:[d of:@"\n~\n~\n\n~ "]] stringByAppendingString:[d of:@"\n~~\n\n"]];
+    if ([d oneIn:4] && t.length > 0) { UInteger at = (UInteger)[d below:(int)t.length]; t = [String stringWithFormat:@"%@%@%@", [t substringToIndex:at], [d of:@"}~]~x~\""], [t substringFromIndex:at + 1]]; }
+    String *f = [d of:@"input_line_number~.a~(.a|error)?,input_line_number~.a+1~[input_line_number,input_filename]~select(.a>2)|.a~if .a==3 then error(\"x\") else input_line_number end~.~[.,input]|length"];
+    return (Case){[d of:@"-c -f $i.f $i.i~-c -f $i.f $i.i~-c -f $i.f $i.i $i.i~-c -f $i.f $i.i $i.i $i.i~-c"], f, t};
+}
+@end
