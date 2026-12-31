@@ -16,10 +16,12 @@
 // All results of `n`, as an array.
 - (Value)all:(int)n of:(Value)v env:(int)env
 {
-    int from = (int)self.found.count, t = [self then:(Then){.kind = KCollect}]; [self begin:t];
+    int from = (int)self.found.count, held = self.held, t = [self then:(Then){.kind = KCollect}]; [self begin:t];
     int r = [self eval:n of:v at:(Value){VNone, 0, 0} env:env then:t]; self.thensUsed = t;
     if (r != 0) { [self drop:t from:from]; return (Value){VNone, 0, 0}; }
-    return [self collected:t from:from];
+    Value all = [self collected:t from:from];
+    // what was put aside for it is in it now, and goes when it goes
+    self.held = MAX(held, self.pinned); return all;
 }
 - (int)strayed:(Value)v with:(Value)key
 {
@@ -53,6 +55,7 @@
     if (d.op == OConst) { return d.v; }
     if (d.op == OField && d.d > 0 && v.kind == VObject && (int)v.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
     if (d.op == OVariable) { return self.envs[d.a == 0 ? env : d.a == 1 ? self.envs[env].up : [self up:env by:d.a]].v; }
+    if (d.op != OCall && d.op != OBind && d.op != OPipe && d.op != OIf && d.op != OClosure) { return [self one:n of:v env:env]; }
     // a value holds no filter, so nobody asks any more for what was given to functions on the way to it
     int envs = self.envsUsed; Value x = [self one:n of:v env:env]; self.envsUsed = envs;
     return x;
@@ -382,15 +385,15 @@
                 int from = (int)self.found.count; Node w = self.nodes[d.a];
                 if (w.one != 0) { Value x = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } int at = [self room:1]; self.cells[at] = x; self.cells[at - 1].len = 1; return (Value){VArray, 1, at}; }
                 if (w.flat != 0 && (w.op == ORange || w.op == OIterate || (w.op == OPipe && self.nodes[w.b].one != 0 && (self.nodes[w.a].op == ORange || self.nodes[w.a].op == OIterate)))) { return [self counted:d.a of:v env:env]; }
-                int t = [self then:(Then){.kind = KCollect}]; [self begin:t];
+                int held = self.held, t = [self then:(Then){.kind = KCollect}]; [self begin:t];
                 if (w.flat != 0) {
                     [self gather:d.a of:v env:env then:t]; self.thensUsed = t;
                     if (self.state != 0) { [self drop:t from:from]; return none; }
-                    return [self collected:t from:from];
+                    { Value all = [self collected:t from:from]; self.held = MAX(held, self.pinned); return all; }
                 }
                 int r = [self eval:d.a of:v at:none env:env then:t]; self.thensUsed = t;
                 if (r != 0) { [self drop:t from:from]; return none; }
-                return [self collected:t from:from];
+                { Value all = [self collected:t from:from]; self.held = MAX(held, self.pinned); return all; }
             }
             case OObject: {
                 if (d.c == 0) { return (Value){VObject, 0, 0}; }
@@ -496,7 +499,7 @@
 // `reduce`, a `foreach` or a `last` has come to. All these call `hold:`.
 - (void)goBack:(int)n
 {
-    int to = MAX(n, self.held); if (self.direct >= 0) { to = MAX(to, self.directEnd); }
+    int to = MAX(n, self.held);
     if ((int)self.cells.count > to) { [self.cells removeObjectsInRange:MakeRange((UInteger)to, self.cells.count - (UInteger)to)]; if (self.filled >= to) { self.filled = -1; } }
 }
 - (void)cannotIterate:(Value)v { [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
@@ -770,7 +773,7 @@
           } else {
             int last = (int)self.ways.count - 1; Way2 w = self.ways[last];
             self.envsUsed = w.envs; self.thensUsed = w.thens; k = w.next;
-            if ((int)self.cells.count > w.cells) { [self goBack:w.cells]; }
+            if ((int)self.cells.count > w.cells && (int)self.cells.count > self.held) { [self goBack:w.cells]; }
             switch (w.kind) {
                 case WDone: [self.ways removeLastObject]; return 0;
                 case WEval: [self.ways removeLastObject]; n = w.node; v = w.v; p = w.p; env = w.env; mode = MEval; break;

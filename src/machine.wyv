@@ -91,6 +91,7 @@
 @property BOOL owning;                       // a pair is added to an object that nobody else has
 @property int closed;                         // the node that the last `)` ended, and one more: a `?` behind it is about all of it
 @property int held;                           // up to here `cells` may have something of a value that was put aside: see `goBack:`
+@property int pinned;                         // the same for what is remembered until the input is done with
 @property int turner;                         // the function that is `recurse/1` of the language, and one more
 @property BOOL changed;                      // for `findOwned:`, as all of these: how each node was come by, 1 for owned and 2 for not,
 @property MutableArray<Byte> *reach;
