@@ -1,5 +1,5 @@
-name: look-base64
-on: { push: { branches: [look-base64] } }
+name: look-sums
+on: { push: { branches: [look-sums] } }
 jobs:
   look:
     runs-on: ubuntu-latest
@@ -7,13 +7,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { repository: wyve-lang/wyve, path: before, ref: 6b6643fe9f58e73ad30caa1fc0d8c5f125a9e1c8 }
-      - uses: actions/checkout@v4
-        with: { repository: wyve-lang/wyve, path: after, ref: 1d4cdaebea8f248ef579417b3fa4ad899be5d664 }
+        with: { repository: wyve-lang/wyve, path: after, ref: f8cdb69e111e68991d497c3106555a9842d77fba }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release download v0.8.1 -R wyve-lang/wyve -p '*linux-x86_64*'; tar xf *.xz; W=$PWD/$(find . -name wyvec -type f | head -1)
           grep -m1 'model name' /proc/cpuinfo
-          for v in before after; do (cd $v; mkdir -p build; $W run selfhost/scripts/build.wyv --release -- $W build/wyvec); done
-          for v in before after; do for p in b64s b64t; do $v/build/wyvec exe $p.wyv -o $p-$v; WYVE_CPU=x86-64-v3 $v/build/wyvec exe $p.wyv -o $p-$v-v3; done; done
-          for r in 1 2; do for v in before after before-v3; do echo "== $r $v"; ./b64s-$v; ./b64t-$v; done; done
+          (cd after; mkdir -p build; $W run selfhost/scripts/build.wyv --release -- $W build/wyvec)
+          # and without what the processor has, as `Data.wyv` works it out
+          cp -r after/rattle/wyve/src/sources plain; for x in sha256 crc32c; do sed 's/\bsize\b/i64/g' plain/${x}_none.ll > plain/${x}_x86.ll; done
+          after/build/wyvec exe hs.wyv -o with; WYVE_SOURCES=$PWD/plain after/build/wyvec exe hs.wyv -o without
+          for r in 1 2; do for v in with without; do echo "== $r $v"; ./$v; done; done

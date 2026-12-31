@@ -1,0 +1,15 @@
+int main(void)
+{
+    UInteger sizes[7] = {0, 3, 60, 200, 3000, 100000, 33554432}; UInt64 x = 0;
+    for (int q = 0; q < 7; q++) {
+        UInteger n = sizes[q]; UInteger rounds = 40000000 / (n + 200) + 1; MutableArray<Byte> *b = [MutableArray arrayWithLength:n]; for (UInteger i = 0; i < n; i++) { b[i] = (Byte)(i * 37 & 255); }
+        Data *d = [Data dataWithBytes:b length:n]; double p = 1e9; double r = 1e9;
+        for (int k = 0; k < 5; k++) {
+            Date *a = [Date date]; for (UInteger j = 0; j < rounds; j++) { @autoreleasepool { Data *h = [d SHA256Hash]; x += (UInt64)h.bytes[0]; } } Date *c = [Date date];
+            for (UInteger j = 0; j < rounds; j++) { x += (UInt64)[d CRC32C]; } Date *e = [Date date];
+            p = MIN(p, [c timeIntervalSinceDate:a]); r = MIN(r, [e timeIntervalSinceDate:c]);
+        }
+        Log(@"%zu bytes: SHA-256 %.1f ns, CRC-32C %.1f ns", n, p * 1e9 / (double)rounds, r * 1e9 / (double)rounds);
+    }
+    Log(@"%llu", x); return 0;
+}
