@@ -1,0 +1,55 @@
+# How long each jq takes to build from its source: everything, nothing kept from before, on all the processors of the machine.
+# What has to be downloaded is there already. Started by a push to `measure-builds`.
+name: builds
+on:
+  push:
+    branches: [measure-builds]
+permissions:
+  contents: read
+jobs:
+  builds:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      WYVE: 817267be5dc07ac4a842395145bbdf0fc806da24 # static-starts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: wyve-lang/wyve, path: wyve, ref: "${{ env.WYVE }}"}
+      - uses: actions/checkout@v4
+        with: {repository: anomalyco/blood, path: blood, ref: c3b7430d145ebedb7248e0b92a86780d14c8c211}
+      - uses: actions/checkout@v4
+        with: {repository: 01mf02/jaq, path: jaq, ref: aba8cad2067e7e854a6fc4f1879bb728150e1a0a}
+      - uses: actions/checkout@v4
+        with: {repository: itchyny/gojq, path: gojq, ref: d12562d5df5ce08fad7b6389861dd3fd9d50d5db}
+      - name: Compilers and sources
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc; clang --version | head -1; gcc --version | head -1; rustc --version; go version
+          curl -sSfL --retry 3 -o blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tgz" | sha256sum -c --quiet
+          mkdir toolchain; tar -xzf blood.tgz -C toolchain; b=$(find "$PWD/toolchain" -name blood -type f -perm -u+x | head -1); echo "BLOOD=$b" >> "$GITHUB_ENV"; "$b" --version
+          curl -sSfL --retry 3 -o jq.tgz https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz
+          echo "71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  jq.tgz" | sha256sum -c --quiet; tar -xzf jq.tgz
+          (cd jaq && cargo fetch -q); (cd gojq && go mod download)
+          wyve/rattle/linux/get.sh "$RUNNER_TEMP/rattle"; r=$RUNNER_TEMP/rattle
+          wyve/rattle/linux/build.sh "$r/build/rattle" "$r/library" "$RUNNER_TEMP/w" wyvec > build.log 2>&1 || { tail -30 build.log; exit 1; }
+      - name: Builds, 3 rounds
+        run: |
+          cat > one.sh <<'S'
+          set -e
+          export HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)   # nothing kept: Blood and Go would keep it here
+          case $1 in
+            wjq)  WYVE_CACHE= $RUNNER_TEMP/w/wyvec exe wjq.wyv --static -o out-wjq;;
+            bjq)  cd blood/apps/bjq; $BLOOD build bjq.main --release -o $GITHUB_WORKSPACE/out-bjq;;
+            jaq)  cd jaq; cargo build -q --release --offline --bin jaq --target-dir $HOME/t; cp $HOME/t/release/jaq $GITHUB_WORKSPACE/out-jaq;;
+            gojq) cd gojq; GOFLAGS=-mod=mod GOCACHE=$HOME/c GOPROXY=off CGO_ENABLED=0 go build -o $GITHUB_WORKSPACE/out-gojq ./cmd/gojq;;
+            jq)   cp -r jq-1.8.2 $HOME/s; cd $HOME/s; ./configure -q --disable-docs --with-oniguruma=builtin --enable-static --disable-shared >/dev/null 2>&1; make -s -j$(nproc) >/dev/null 2>&1; cp jq $GITHUB_WORKSPACE/out-jq;;
+          esac
+          S
+          export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} GOMODCACHE=$(go env GOMODCACHE)
+          for i in 1 2 3; do for p in wjq bjq jaq gojq jq; do rm -f out-$p; s=0; /usr/bin/time -o t.txt -f "%e %U %M" bash one.sh $p > log-$p.txt 2>&1 || s=$?; echo "BUILD $i $p status=$s $(tail -1 t.txt)"; [ $s = 0 ] || tail -8 log-$p.txt; done; done
+          for p in wjq bjq jaq gojq jq; do echo "RUN $p $(echo '{"a":[1,2]}' | ./out-$p -c '.a|map(.*2)' 2>&1 | head -1) $(stat -c %s out-$p 2>/dev/null)"; done
