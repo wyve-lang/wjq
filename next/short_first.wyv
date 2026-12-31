@@ -1,1 +1,0 @@
-    if (n <= 32) { return [self orderOfFew:other]; }

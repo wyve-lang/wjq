@@ -13,7 +13,7 @@ T=[('sieve_50m',g('sieve_50m'),c('sieve_50m'),'72619546875435'),('heap',s('heap'
 ('mandelbrot',p('mandelbrot'),c('mandelbrot'),'329048732'),('tail_lcg',g('tail_lcg'),c('tailcall'),'1042931114'),('nbody',g('nbody'),c('nbody'),'-33815829')]
 os.makedirs('/tmp/grace_std_bench',exist_ok=True)
 open('/tmp/grace_std_bench/payload.json','w').write('['+','.join('{"id":%d,"name":"user_%d","score":%d,"active":%s,"tags":["a","b"]}'%(i,i,i*37%10000,'true' if i%2==0 else 'false') for i in range(100000))+']')
-here=os.getcwd(); L=['wyve','wyve-v3','wyve-next','grace+chk','grace','ichor']; E={'wyve-v3':{'WYVE_CPU':'x86-64-v3'},'wyve-next':{'WYVE_CPU':'x86-64-v3','WYVE_SOURCES':here+'/next','WYVE_CACHE':here+'/cache-next'}}; W={}; J={}
+here=os.getcwd(); L=['wyve','wyve-v3','next-any','wyve-next','grace+chk','grace','ichor']; NX=os.path.abspath('wyve-src/build/wyvec'); E={'wyve-v3':{'WYVE_CPU':'x86-64-v3'},'wyve-next':{'WYVE_CPU':'x86-64-v3','WYVE_CACHE':here+'/cache-next'},'next-any':{'WYVE_CACHE':here+'/cache-next'}}; W={}; J={}
 def build(cmd,cwd,o,more={}):
     q=subprocess.run(cmd,cwd=cwd,env=dict(os.environ,**more),capture_output=True,text=True)
     if q.returncode or not os.path.exists(o): print('NO BUILD',cmd[1:4],(q.stdout+q.stderr)[-500:],flush=True); return None
@@ -25,7 +25,7 @@ print(f"{'':14}"+''.join(f'{l:>11}' for l in L)+'   best    (wall ms; ! wrong an
 for n,gs,is_,want in T:
     o={l:f'{here}/out/{n}-{l}' for l in L}
     B={'wyve':build([WY,'exe',f'wyve/{n}.wyv','-o',o['wyve']],here,o['wyve']),'grace':build([GR,'build',gs,'--release','-o',o['grace']],G,o['grace']),'grace+chk':build([GR,'build',gs,'--release','--checked-arith','-o',o['grace+chk']],G,o['grace+chk']),'ichor':build([IC,'build','--release',is_,'-o',o['ichor']],I,o['ichor'])}
-    for l in E: B[l]=build([WY,'exe',f'wyve/{n}.wyv','-o',o[l]],here,o[l],E[l])
+    for l in E: B[l]=build([NX if 'next' in l else WY,'exe',f'wyve/{n}.wyv','-o',o[l]],here,o[l],E[l])
     m={l:[] for l in L}; cpu={l:[] for l in L}; ok={}
     for r in range(R+1):
         q=[l for l in L if B[l]]; random.Random(f'{n}{r}').shuffle(q)

@@ -12,6 +12,8 @@ jobs:
         with: {repository: egoist/grace, path: grace, ref: 624c0f4d45e75d4f6f4039bdd82c23636c5e48c8}
       - uses: actions/checkout@v4
         with: {repository: yetone/ichor, path: ichor, ref: d70ea71b319ab5192fd77b053b34fd8bfab73aed}
+      - uses: actions/checkout@v4
+        with: {repository: wyve-lang/wyve, path: wyve-src, ref: de9d1452ea711b5bd1deb657cd5a3342092a89fc}
       - name: Compilers, as released
         run: |
           grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
@@ -19,6 +21,7 @@ jobs:
           get wyve-lang/wyve/releases/download/v0.8.0/wyvec-linux-x86_64.tar.xz w.tar.xz cb2ebe7a0b91e0c7c6e06aa19bfff603008b658a2431de58df7a1eb41a97a588
           get egoist/grace/releases/download/v0.4.2/grace-v0.4.2-x86_64-unknown-linux-gnu.tar.gz g.tar.gz 103ec8eb59d3ded3670f040f9deb2290f528b467a6e93a502457fbdb8255cecc
           get yetone/ichor/releases/download/v0.14.0/ichor-0.14.0-linux-x64 ic f4074453c3f7591be601fe46b36b55308c18a8b7abd00b2c92cc2565cbb8b920
+          tar xf w.tar.xz; (cd wyve-src && mkdir -p build && ../wyvec-linux-x86_64/wyvec run selfhost/scripts/build.wyv --release -- ../wyvec-linux-x86_64/wyvec build/wyvec && ls -la build/wyvec)
           mkdir gt; tar xf w.tar.xz; tar xf g.tar.gz -C gt; find gt -maxdepth 3 | head; chmod +x ic; mkdir -p ichor/build; cp ic ichor/build/ichor
           echo "GRACE=$(find "$PWD/gt" -name grace -type f | head -1)" >> "$GITHUB_ENV"
       - shell: bash {0}
