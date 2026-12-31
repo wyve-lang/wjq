@@ -285,7 +285,7 @@
         return i < 0 ? (Value){VNull, 0, 0} : self.cells[(int)v.x + 2 * i + 1];
     }
     if (v.kind == VArray && key.kind == VNumber) {
-        double x = floor(key.x);
+        double x = trunc(key.x);
         if (x < 0) { x += v.len; }
         if (x != x) { return (Value){VNull, 0, 0}; }
         return x >= 0 && x < v.len ? self.cells[(int)v.x + (int)x] : (Value){VNull, 0, 0};
@@ -305,7 +305,7 @@
         int n = v.kind == VNull ? 0 : v.len;
         if (key.x != key.x) { return [self fail:@"Cannot set array element at NaN index"]; }
         if (key.x > 536870911) { return [self fail:@"Array index too large"]; }
-        int i = (int)floor(fmax(key.x, -1e9));
+        int i = (int)trunc(fmax(key.x, -1e9));
         if (i < 0) { i += n; if (i < 0) { return [self fail:@"Out of bounds negative array index"]; } }
         if (i == n) { return [self append:(Value){VArray, n, v.x} item:x]; }
         int most = MAX(n, i + 1), to = [self room:most];

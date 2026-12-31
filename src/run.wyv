@@ -317,8 +317,17 @@
                 Node l = self.nodes[d.a], r = self.nodes[d.b]; Value a = v, b = r.v;
                 // jq works the right side out first
                 BOOL full = v.kind == VObject && (int)v.x == self.filled;
-                if (r.op == OIdentity) { b = v; } else if (full && r.op == OField && r.d > 0) { b = self.cells[self.filled + 2 * r.d - 1]; } else if (r.op != OConst) { b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
-                if (l.op == OConst) { a = l.v; } else if (full && l.op == OField && l.d > 0) { a = self.cells[self.filled + 2 * l.d - 1]; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
+                if (r.op == OIdentity) { b = v; } else if (full && r.op == OField && r.d > 0) { b = self.cells[self.filled + 2 * r.d - 1]; } else if (r.op == OVariable && r.a == 0) { b = self.envs[env].v; }
+                else if (r.op == OCollect && d.c == '+' && self.nodes[r.a].one != 0) {
+                    // `a + [x]`: `x` goes behind what is in `a`, with no array for it alone
+                    Value x = [self arg:r.a of:v env:env]; if (self.state != 0) { return none; }
+                    if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
+                    if (a.kind == VArray && a.len > 0) { return [self append:a item:x]; }
+                    int at = [self room:1]; self.cells[at] = x; self.cells[at - 1].len = 1; b = (Value){VArray, 1, at};
+                    return [self binary:d.c of:a and:b];
+                }
+                else if (r.op != OConst) { b = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
+                if (l.op == OConst) { a = l.v; } else if (full && l.op == OField && l.d > 0) { a = self.cells[self.filled + 2 * l.d - 1]; } else if (l.op == OVariable && l.a == 0) { a = self.envs[env].v; } else if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
                 if (a.kind == VNumber && b.kind == VNumber) {
                     if (d.c == '+') { return (Value){VNumber, 0, a.x + b.x}; }
                     if (d.c == '-') { return (Value){VNumber, 0, a.x - b.x}; }
@@ -334,8 +343,13 @@
             case OField: {
                 // `usesOf:` gives `d` to those only that ask `.` itself
                 if (d.d > 0 && v.kind == VObject && (int)v.x == self.filled) { return self.cells[self.filled + 2 * d.d - 1]; }
-                Value a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; }
-                Value key = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; }
+                Node l = self.nodes[d.a], r = self.nodes[d.b]; Value a = v, key = r.v;
+                if (l.op != OIdentity) { a = [self arg:d.a of:v env:env]; if (self.state != 0) { return none; } }
+                if (r.op != OConst) { key = [self arg:d.b of:v env:env]; if (self.state != 0) { return none; } }
+                if (a.kind == VArray && key.kind == VNumber) {
+                    double x = key.x < 0 ? trunc(key.x) : key.x; if (x < 0) { x += a.len; }
+                    if (x >= 0 && x < a.len) { return self.cells[(int)a.x + (int)x]; }
+                }
                 if (a.kind == VObject && key.kind == VString) { int i = [self find:key in:a]; return i < 0 ? (Value){VNull, 0, 0} : self.cells[(int)a.x + 2 * i + 1]; }
                 return [self get:key of:a];
             }
@@ -1025,7 +1039,7 @@
     MutableArray<Byte> *out = [MutableArray arrayWithLength:(UInteger)v.len];
     for (int i = 0; i < keys.len; i++) {
         Value key = [self slot:keys at:i]; double n = v.len, p = 0, q = 0;
-        if (key.kind == VNumber) { p = floor(key.x); if (p < 0) { p += n; } if (!(p >= 0 && p < n)) { continue; } q = p + 1; }
+        if (key.kind == VNumber) { if (key.x < 0 && key.x > -1) { continue; } p = trunc(key.x); if (p < 0) { p += n; } if (!(p >= 0 && p < n)) { continue; } q = p + 1; }
         else if (key.kind == VObject) {
             Value a = [self get:[self text:@"start"] of:key], b = [self get:[self text:@"end"] of:key];
             if ((a.kind != VNull && a.kind != VNumber) || (b.kind != VNull && b.kind != VNumber)) { return [self fail:@"Start and end indices of an array slice must be numbers"]; }
@@ -1254,7 +1268,7 @@
             return [self array:from];
         case NHas:
             if (v.kind == VObject && a.kind == VString) { return [self truth:v.len > 0 && [self find:a in:v] >= 0]; }
-            if (v.kind == VArray && a.kind == VNumber) { return [self truth:a.x >= 0 && a.x < v.len]; }
+            if (v.kind == VArray && a.kind == VNumber) { return [self truth:a.x > -1 && a.x < v.len]; }
             return [self fail:[String stringWithFormat:@"Cannot check whether %@ has a %@ key", [Machine nameOf:v.kind], [Machine nameOf:a.kind]]];
         case NContains:
             if (v.kind != a.kind) { return [self fail:[String stringWithFormat:@"%@ and %@ cannot have their containment checked", [self shown:v], [self shown:a]]]; }
