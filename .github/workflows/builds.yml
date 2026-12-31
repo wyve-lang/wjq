@@ -47,7 +47,7 @@ jobs:
             bjq)  cd blood/apps/bjq; $BLOOD build bjq.main --release -o $GITHUB_WORKSPACE/out-bjq;;
             jaq)  cd jaq; cargo build -q --release --offline --bin jaq --target-dir $HOME/t; cp $HOME/t/release/jaq $GITHUB_WORKSPACE/out-jaq;;
             gojq) cd gojq; GOFLAGS=-mod=mod GOCACHE=$HOME/c GOPROXY=off CGO_ENABLED=0 go build -o $GITHUB_WORKSPACE/out-gojq ./cmd/gojq;;
-            jq)   cp -r jq-1.8.2 $HOME/s; cd $HOME/s; ./configure -q --disable-docs --with-oniguruma=builtin --enable-static --disable-shared >/dev/null 2>&1; make -s -j$(nproc) >/dev/null 2>&1; cp jq $GITHUB_WORKSPACE/out-jq;;
+            jq)   cp -a jq-1.8.2 $HOME/s; cd $HOME/s; ./configure -q --disable-docs --with-oniguruma=builtin --enable-static --disable-shared >/dev/null; make -s -j$(nproc) 2>&1; cp jq $GITHUB_WORKSPACE/out-jq;;
           esac
           S
           export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} GOMODCACHE=$(go env GOMODCACHE)
