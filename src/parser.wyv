@@ -92,15 +92,15 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
 {
     Value name = [self name];
     int function = (int)self.functions.count, before = self.depth, arity = 0, dollars = 0;
-    [self.functions addObject:(Function){0, 0, before, 1, 0}];
+    [self.functions addObject:(Function){0, 0, before, 1, 0, 0}];
     [self.scopes addObject:(Scope){(int)name.x, 2, before, name.len, function}];
-    int mark = (int)self.scopes.count;
+    int mark = (int)self.scopes.count; MutableArray<Value> *names = [MutableArray array];
     if ([self take:@"("]) {
         for (;;) {
             BOOL dollar = [self take:@"$"];
             Value p = [self name];
             if (dollar) { [self.scopes addObject:(Scope){(int)p.x, 0, self.depth, p.len, 0}]; dollars |= 1 << MIN(arity, 30); }
-            [self push:p kind:1];
+            [self push:p kind:1]; [names addObject:p];
             self.scopes[(int)self.scopes.count - 1].function = function * 32 + MIN(arity, 31);
             arity += 1;
             if (![self take:@";"]) { break; }
@@ -109,7 +109,22 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     }
     if (![self take:@":"]) { [self stop:@"`:` was expected"]; }
     self.functions[function].arity = arity; self.functions[function].dollars = dollars;
-    int body = [self pipe];
+    int start = self.at, body = [self pipe], both = self.functions[function].both;
+    if (both != 0 && !self.broken) {
+        // `def f($a): …` is `def f(a): a as $a | …`, and said so once more it has both
+        [self cutScopes:mark]; self.at = start; self.depth = before; self.functions[function].dollars = dollars & ~both;
+        for (int i = 0; i < arity; i++) {
+            if ((dollars >> i & 1) != 0 && (both >> i & 1) == 0) { [self.scopes addObject:(Scope){(int)names[i].x, 0, self.depth, names[i].len, 0}]; }
+            [self push:names[i] kind:1]; self.scopes[(int)self.scopes.count - 1].function = function * 32 + MIN(i, 31);
+        }
+        MutableArray<int> *given = [MutableArray array];
+        for (int i = 0; i < arity; i++) {
+            if ((both >> i & 1) == 0) { continue; }
+            [given addObject:[self node:OClosure a:self.depth - 1 - (before + i) b:0 c:function * 32 + MIN(i, 31) d:0]]; [self push:names[i] kind:0];
+        }
+        body = [self pipe];
+        for (int i = (int)given.count - 1; i >= 0; i--) { body = [self node:OBind a:given[i] b:body c:0 d:0]; }
+    }
     if (![self take:@";"]) { [self stop:@"`;` was expected"]; }
     self.functions[function].body = body;
     [self cutScopes:mark];
@@ -486,6 +501,7 @@ static const int formatKinds[] = {NText, NToJson, NCsv, NTsv, NHtml, NUri, NUrid
     for (int a in args) { [self.kids addObject:a]; }
     if (i >= 0) {
         Scope s = self.scopes[i];
+        if (s.kind == 1 && (self.functions[s.function / 32].dollars >> (s.function % 32) & 1) != 0) { self.functions[s.function / 32].both |= 1 << (s.function % 32); }
         if (s.kind == 1) { return [self node:OClosure a:self.depth - 1 - s.depth b:0 c:s.function d:0]; }
         return [self node:OCall a:s.function b:from c:n d:self.depth - s.depth];
     }

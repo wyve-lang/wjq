@@ -182,7 +182,8 @@ int main(void)
     // each for five seconds at most; what a program that ran out of time printed says nothing
     [@"i=$2; for w in jq \"$1\"; do n=${w##*/}; perl -e 'alarm 5; exec @ARGV' \"$w\" $(cat $i.o) -f $i.f < $i.i > $i.$n.out 2> $i.$n.err; echo $? > $i.$n.rc; done\n" writeToFile:@"beside.tmp/one.sh"];
     String *own = [ProcessInfo argumentAtIndex:1];
-    int rc = [C run:[String stringWithFormat:@"cp '%@' beside.tmp/own && seq 0 %d | xargs -P 4 -I{} sh beside.tmp/one.sh beside.tmp/own beside.tmp/{} 2> beside.tmp/log", own, n - 1]];
+    // once by itself first: macOS looks through a program that it has not seen, which takes longer than any filter here
+    int rc = [C run:[String stringWithFormat:@"cp '%@' beside.tmp/own && beside.tmp/own -n 1 > beside.tmp/log && seq 0 %d | xargs -P 4 -I{} sh beside.tmp/one.sh beside.tmp/own beside.tmp/{} 2> beside.tmp/log", own, n - 1]];
     if (rc != 0) { Log(@"the programs could not be run: see beside.tmp/log"); return 2; }
     int same = 0, wrong = 0, late = 0, results = 0;
     for (int i = 0; i < n; i++) {

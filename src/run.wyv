@@ -507,6 +507,18 @@
                     k = [self then:(Then){.kind = KPipe, .node = n, .next = k, .env = env, .i = 1, .v = v, .p = p}]; n = d.a; p = none; break;
                 case OCall:
                     if (d.c == 0) { env = [self up:env by:d.d]; n = self.functions[d.a].body; break; }
+                    if (d.c <= 2) {
+                        // most often each argument is a filter, which is not looked at yet, or has one value
+                        Function f = self.functions[d.a]; int next = [self up:env by:d.d]; BOOL plain = YES;
+                        for (int j = 0; j < d.c; j++) { if ((f.dollars >> j & 1) != 0 && self.nodes[self.kids[d.b + j]].one == 0) { plain = NO; } }
+                        if (plain) {
+                            for (int j = 0; j < d.c && self.state == 0; j++) {
+                                int arg = self.kids[d.b + j];
+                                if ((f.dollars >> j & 1) == 0) { next = [self push:(Env){none, arg, env, next}]; } else { Value x = [self arg:arg of:v env:env]; next = [self push:(Env){x, -1, 0, next}]; }
+                            }
+                            env = next; n = f.body; break;
+                        }
+                    }
                     i = 0; chain = [self up:env by:d.d]; mode = MArguments; break;
                 case ONative: case ORange: i = 0; chain = env; mode = MArguments; break;
                 case OClosure: {

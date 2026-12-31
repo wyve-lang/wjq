@@ -485,6 +485,12 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
             } else if (x.kind == VArray) {
                 Value y = c[first + j]; if (x.len == 0) { there = YES; continue; }
                 if (y.len == 0) { continue; }
+                // short ones that are the same, number for number, need no call
+                UInteger p = (UInteger)x.x, q = (UInteger)y.x, k = 0, same = x.len <= y.len && x.len <= 8 ? (UInteger)x.len : 0;
+                if (p <= n && q <= n && same <= n - p && same <= n - q) {
+                    while (k < same && c[p + k].kind == VNumber && c[q + k].kind == VNumber && c[p + k].len <= 1 && c[q + k].len <= 1 && c[p + k].x == c[q + k].x) { k += 1; }
+                    if (same > 0 && k == same) { there = YES; continue; }
+                }
                 int r = [Look rows:c count:n first:(UInteger)y.x many:(UInteger)y.len from:(UInteger)x.x all:(UInteger)x.len deep:deep + 1]; if (r < 0) { return -1; }
                 there = r != 0;
             } else { return -1; }

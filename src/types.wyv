@@ -21,7 +21,8 @@ typedef enum : int { MEval, MArguments, MStart, MObject, MEach, MGive, MBack, MW
 typedef enum : int { WDone, WEval, WEach, WRange, WRecurse, WAlternative, WReduce, WLast, WTry, WLeft } WayKind;
 typedef struct { int kind; int node; int env; int next; int i; int envs; int thens; Value v; Value p; } Way2;
 typedef struct { int name; int kind; int depth; int arity; int function; } Scope;     // kind 0: variable, 1: closure, 2: function, 3: label
-typedef struct { int body; int arity; int depth; int one; int dollars; } Function;
+// `both`: of which `$a` among the arguments the body also asks for `a`, the filter that was given
+typedef struct { int body; int arity; int depth; int one; int dollars; int both; } Function;
 // What `rows:` can do without working anything out: whether the number of the key `test` is so to `limit`, if `test` is not -1; then
 // to write the value of the key `give`, for -1 the whole object, and for -2 nothing, as there is more to do.
 // What a filter over many objects says: the test `op` of the wanted key `test` against `limit`, or -1, and what it gives: a wanted key, -1 for the
