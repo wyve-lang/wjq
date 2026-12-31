@@ -1,0 +1,205 @@
+// Random filters, each given to jq and to wjq: both have to print the same and to end with the same status.
+//
+//     wyvec exe tests/beside.wyv -o beside
+//     ./beside ./wjq shapes 1 500        `{a, b: .c}` over many objects, plain, odd and broken ones
+//     ./beside ./wjq contains 1 2000     `contains` on arrays, texts, objects and numbers in each other
+//     ./beside ./wjq turns 1 500         `last(recurse(f))`, and updates that go on from it
+@interface C : CLibrary
+@symbol("system")
++ (int)run:(String *)command;
+@end
+
+@interface Dice : Object
+@property UInt64 state;
+- (int)below:(int)n;
+- (BOOL)oneIn:(int)n;
+- (String *)of:(String *)all;
+@end
+@implementation Dice
+- (int)below:(int)n
+{
+    // xorshift: the same numbers everywhere for the same seed
+    UInt64 x = self.state; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.state = x;
+    return (int)((x >> 11) % (UInt64)n);
+}
+- (BOOL)oneIn:(int)n { return [self below:n] == 0; }
+// One of what stands between the `~`
+- (String *)of:(String *)all
+{
+    Array<String *> *each = [all componentsSeparatedByString:@"~"]; return each[(UInteger)[self below:(int)each.count]];
+}
+@end
+
+typedef struct { String *options; String *filter; String *input; } Case;
+
+@interface Made : Object
+@property (strong) Dice *dice;
+- (Case)make:(String *)kind;
+- (String *)repeated:(String *)s times:(int)n;
+- (String *)key:(String *)k;
+- (String *)field:(String *)k;
+- (String *)anyKey;
+- (String *)row:(BOOL)odd;
+- (String *)shape;
+- (String *)value:(int)deep;
+- (String *)step;
+- (Case)shapes;
+- (Case)contains;
+- (Case)turns;
+@end
+@implementation Made
+- (Case)make:(String *)kind
+{
+    if ([kind isEqualToString:@"shapes"]) { return [self shapes]; }
+    if ([kind isEqualToString:@"contains"]) { return [self contains]; }
+    return [self turns];
+}
+- (String *)repeated:(String *)s times:(int)n
+{
+    MutableString *out = [MutableString string]; for (int i = 0; i < n; i++) { [out appendString:s]; } return [out copy];
+}
+- (String *)key:(String *)k { return k.length == 0 || [k isEqualToString:@"é"] ? [String stringWithFormat:@"\"%@\"", k] : k; }
+- (String *)field:(String *)k { return k.length == 0 || [k isEqualToString:@"é"] ? [String stringWithFormat:@".[\"%@\"]", k] : [@"." stringByAppendingString:k]; }
+- (String *)anyKey { return [self.dice of:@"a~b~id~long_key_of_one~k1~k2~é~"]; }
+- (String *)row:(BOOL)odd
+{
+    Dice *d = self.dice; MutableArray<String *> *parts = [MutableArray array]; int n = [d below:7];
+    for (int i = 0; i < n; i++) {
+        String *v = @"";
+        if (odd || [d oneIn:3]) {
+            v = [d of:@"0~-0~00~7~07~5.0~5.5~1e1~-3~123456789012345~1234567890123456~12345678901234567890~\"x\"~\"\"~\"é\"~\"a\\nb\"~\"a\\u0041\"~LONG~null~true~false~[]~{}~[1,{\"a\":2}]~{\"b\": 3}"];
+            if ([v isEqualToString:@"LONG"]) { v = [String stringWithFormat:@"\"%@\"", [self repeated:@"y" times:[d oneIn:3] ? 300 : 56 + [d below:10]]]; }
+        } else if ([d below:5] < 3) { v = [String stringWithFormat:@"%d", 1 + [d below:[d oneIn:2] ? 100 : 100000000]]; }
+        else { v = [String stringWithFormat:@"\"%@\"", [self repeated:@"s" times:[d below:40]]]; }
+        String *a = odd ? [d of:@"~~~ ~\t"] : @""; String *b = odd ? [d of:@"~~~ ~\t"] : @""; String *k = [self anyKey];
+        [parts addObject:[String stringWithFormat:@"%@\"%@\"%@:%@%@%@", a, k, b, b, v, a]];
+    }
+    return [String stringWithFormat:@"{%@}", [parts componentsJoinedByString:@","]];
+}
+- (String *)shape
+{
+    Dice *d = self.dice; MutableArray<String *> *parts = [MutableArray array]; int n = [d oneIn:6] ? 9 + [d below:9] : 1 + [d below:5];
+    for (int i = 0; i < n; i++) {
+        String *k = [self key:[self anyKey]]; String *f = [self field:[self anyKey]];
+        switch ([d below:8]) {
+            case 0: case 1: case 2: [parts addObject:k]; break;
+            case 3: case 4: [parts addObject:[String stringWithFormat:@"%@: %@", k, f]]; break;
+            case 5: [parts addObject:[String stringWithFormat:@"\"q%d\": %@", [d below:3], f]]; break;
+            case 6: [parts addObject:@"\"a\\u0062\": .a"]; break;
+            default: [parts addObject:[d oneIn:3] ? @"$__loc__" : [String stringWithFormat:@"%@: 1", k]]; break;
+        }
+    }
+    return [String stringWithFormat:@"{%@}", [parts componentsJoinedByString:@", "]];
+}
+- (Case)shapes
+{
+    Dice *d = self.dice; BOOL odd = [d oneIn:3]; int n = [d oneIn:4] ? 400 : [d oneIn:2] ? 40 : 1 + [d below:3];
+    MutableArray<String *> *rows = [MutableArray array]; for (int i = 0; i < n; i++) { [rows addObject:[self row:odd]]; }
+    String *f = [self shape]; String *t = @"";
+    if ([d oneIn:2]) { f = [String stringWithFormat:@"select(%@ %@ %@) | %@", [self field:[self anyKey]], [d of:@"<~>~<=~>=~==~!="], [d of:@"5~0~100~5.5"], f]; }
+    if ([d oneIn:3]) { t = [String stringWithFormat:@"[%@]", [rows componentsJoinedByString:[d of:@",~, ~,\n"]]]; f = [@".[] | " stringByAppendingString:f]; }
+    else { t = [[rows componentsJoinedByString:[d of:@"\n~\n~ ~"]] stringByAppendingString:[d of:@"\n~"]]; }
+    // broken somewhere
+    if ([d oneIn:10]) {
+        UInteger at = (UInteger)[d below:(int)t.length];
+        if (t[at] < 128 && (at + 1 == t.length || t[at + 1] < 128)) { t = [String stringWithFormat:@"%@%@%@", [t substringToIndex:at], [d of:@"}~{~\"~,~x"], [t substringFromIndex:at + 1]]; }
+    }
+    return (Case){[d of:@"-c~-c~-c~-cr~-cj~-cS~-ca~-M"], f, t};
+}
+- (String *)value:(int)deep
+{
+    Dice *d = self.dice; int k = [d below:100];
+    if (deep > 3 || k < 45) { return [d of:@"0~1~2~-0~0.0~1.0~null~true~false~[]~{}~100000000000000000000~1e1000~nan"]; }
+    if (k < 50) { return [d of:@"\"a\"~\"ab\"~\"\"~\"b\""]; }
+    MutableArray<String *> *parts = [MutableArray array]; int n = [d below:k < 93 ? 4 : 3]; int first = [d below:3];
+    for (int i = 0; i < n; i++) {
+        String *v = [self value:deep + 1]; Array<String *> *names = @[@"a", @"b", @"c"]; String *name = names[(UInteger)((first + i) % 3)];
+        [parts addObject:k < 93 ? v : [String stringWithFormat:@"\"%@\":%@", name, v]];
+    }
+    String *all = [parts componentsJoinedByString:@","]; return k < 93 ? [String stringWithFormat:@"[%@]", all] : [String stringWithFormat:@"{%@}", all];
+}
+- (Case)contains
+{
+    MutableArray<String *> *all = [MutableArray array];
+    for (int i = 0; i < 20; i++) {
+        String *a = [self value:0]; String *b = [self.dice oneIn:3] ? a : [self value:0];
+        [all addObject:[String stringWithFormat:@"try (%@|contains(%@)) catch \"E\"", a, b]];
+    }
+    return (Case){@"-nc", [all componentsJoinedByString:@",\n"], @""};
+}
+- (String *)step
+{
+    Dice *d = self.dice; String *k = [d of:@".a~.b~.c~.list~.deep"];
+    switch ([d below:12]) {
+        case 0: return [String stringWithFormat:@"%@ = %@", k, [d of:@"1~-2~.k~\"x\"~[.k,.a]~{a:.k}~null~[.list[]?]~{(\"n\\(.k)\"):.k}"]];
+        case 1: return [String stringWithFormat:@"%@ |= %@", k, [d of:@".~[.]|.[0:1]~length?~select(.!=null)"]];
+        case 2: return @".list |= (if type==\"array\" then .[-3:] else [] end)";
+        case 3: return @"(.k as $c | .b = $c)";
+        case 4: return @". as $o | .deep = ($o|{a,k})";
+        case 5: return @"del(.c)";
+        case 6: return @"{k,a,list,new:.b}";
+        case 7: return @". + {(\"z\\(.k%3)\"):.k}";
+        case 8: return @"if .k%2==0 then .a=[.k] else .c=.a end";
+        case 9: return [d of:@".list[.k%4]? = .k~(.list[1])? = .k~.list[-2]? |= 5"];
+        case 10: return @"(try (.a|error) catch .) as $e | .c = $e";
+        default: return [d of:@"(.deep.a.a)? = 1~(.deep.a.a)? |= 2~.deep.a? = 3~(.deep|.a)? += 1"];
+    }
+}
+- (Case)turns
+{
+    Dice *d = self.dice; int n = 1 + [d below:40]; MutableArray<String *> *parts = [MutableArray array]; int steps = [d below:4], stop = [d below:steps + 1];
+    [parts addObject:@".k += 1"];
+    for (int i = 0; i <= steps; i++) {
+        if (i == stop) { [parts addObject:[d oneIn:2] ? [String stringWithFormat:@"select(.k < %d)", n] : [String stringWithFormat:@"if .k < %d then . elif .a==1 then error(\"e\") else empty end", n]]; }
+        if (i < steps) { [parts addObject:[self step]]; }
+    }
+    String *f = [String stringWithFormat:@"last(recurse(%@))", [parts componentsJoinedByString:@" | "]];
+    switch ([d below:9]) {
+        case 0: f = [String stringWithFormat:@"reduce range(3) as $i (.; %@ | .k = $i)", f]; break;
+        case 1: f = [String stringWithFormat:@"[%@, %@]", f, f]; break;
+        case 2: f = [@"def recurse(f): f; " stringByAppendingString:f]; break;
+        case 3: f = [String stringWithFormat:@". as $q | %@ | [., $q]", f]; break;
+        case 4: f = [String stringWithFormat:@"until(.k > 60; .k += 7 | .k as $z | .b = $z | %@ | .k = $z)", f]; break;
+        case 5: f = [String stringWithFormat:@"last(recurse(if . < %d then .+1 else empty end))", n]; break;
+        default: break;
+    }
+    String *in = [d of:@"{\"k\":0}~{\"k\":0,\"a\":1,\"b\":[1,2],\"list\":[]}~{\"k\":-3,\"a\":\"q\",\"b\":{\"x\":[1]},\"c\":null,\"list\":[5],\"deep\":{\"a\":{\"a\":2}}}~{\"k\":1,\"a\":[[]],\"p\":1,\"q\":2,\"r\":3,\"s\":4,\"t\":5,\"u\":6,\"v\":7}~3~null"];
+    return (Case){@"-c", f, in};
+}
+@end
+
+int main(void)
+{
+    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns SEED N"); return 2; }
+    String *kind = [ProcessInfo argumentAtIndex:2]; int n = [[ProcessInfo argumentAtIndex:4] intValue];
+    Made *made = [Made new]; made.dice = [Dice new]; made.dice.state = (UInt64)[[ProcessInfo argumentAtIndex:3] intValue] * 7919 + 88172645463325252;
+    String *folder = @"beside.tmp";
+    [C run:@"rm -rf beside.tmp && mkdir beside.tmp"];
+    for (int i = 0; i < n; i++) {
+        Case c = [made make:kind]; String *at = [String stringWithFormat:@"%@/%d", folder, i];
+        if (![c.options writeToFile:[at stringByAppendingString:@".o"]] || ![c.filter writeToFile:[at stringByAppendingString:@".f"]] || ![c.input writeToFile:[at stringByAppendingString:@".i"]]) { Log(@"cannot write %@", at); return 2; }
+    }
+    // each for five seconds at most; what a program that ran out of time printed says nothing
+    [@"i=$2; for w in jq \"$1\"; do n=${w##*/}; perl -e 'alarm 5; exec @ARGV' \"$w\" $(cat $i.o) -f $i.f < $i.i > $i.$n.out 2> $i.$n.err; echo $? > $i.$n.rc; done\n" writeToFile:@"beside.tmp/one.sh"];
+    String *own = [ProcessInfo argumentAtIndex:1];
+    int rc = [C run:[String stringWithFormat:@"cp '%@' beside.tmp/own && seq 0 %d | xargs -P 4 -I{} sh beside.tmp/one.sh beside.tmp/own beside.tmp/{} 2> beside.tmp/log", own, n - 1]];
+    if (rc != 0) { Log(@"the programs could not be run: see beside.tmp/log"); return 2; }
+    int same = 0, wrong = 0, late = 0, results = 0;
+    for (int i = 0; i < n; i++) {
+        MutableArray<String *> *got = [MutableArray array];
+        for (String *part in @[@"jq.out", @"jq.rc", @"own.out", @"own.rc", @"f", @"jq.err", @"own.err"]) {
+            Result<String *> *r = [String stringWithContentsOfFile:[String stringWithFormat:@"%@/%d.%@", folder, i, part]];
+            if (!r.ok) { Log(@"%d.%@ is not there", i, part); return 2; }
+            [got addObject:r.value];
+        }
+        if ([got[1] isEqualToString:@"142\n"]) { late += 1; continue; }
+        if ([got[0] isEqualToString:got[2]] && [got[1] isEqualToString:got[3]]) { same += 1; if ([got[1] isEqualToString:@"0\n"]) { results += 1; } continue; }
+        wrong += 1; if (wrong > 5) { continue; }
+        Log(@"%d: %@", i, got[4]);
+        Log(@"  jq  %@  %@%@", [got[1] stringByTrimmingWhitespace], [got[0] substringToIndex:MIN(got[0].length, 300)], [got[5] substringToIndex:MIN(got[5].length, 200)]);
+        Log(@"  wjq %@  %@%@", [got[3] stringByTrimmingWhitespace], [got[2] substringToIndex:MIN(got[2].length, 300)], [got[6] substringToIndex:MIN(got[6].length, 200)]);
+    }
+    Log(@"%d of %d the same, %d of them with status 0; %d differ, and jq took too long for %d", same, n, results, wrong, late);
+    if (wrong == 0) { [C run:@"rm -rf beside.tmp"]; }
+    return wrong == 0 ? 0 : 1;
+}
