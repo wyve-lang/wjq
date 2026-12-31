@@ -25,7 +25,7 @@ print(f"{'':14}"+''.join(f'{l:>11}' for l in L)+'   best    (wall ms; ! wrong an
 for n,gs,is_,want in T:
     o={l:f'{here}/out/{n}-{l}' for l in L}
     B={'wyve':build([WY,'exe',f'wyve/{n}.wyv','-o',o['wyve']],here,o['wyve']),'grace':build([GR,'build',gs,'--release','-o',o['grace']],G,o['grace']),'grace+chk':build([GR,'build',gs,'--release','--checked-arith','-o',o['grace+chk']],G,o['grace+chk']),'ichor':build([IC,'build','--release',is_,'-o',o['ichor']],I,o['ichor'])}
-    for l in E: B[l]=build([NX if 'next' in l else WY,'exe',f'wyve/{n}.wyv','-o',o[l]],here,o[l],E[l])
+    for l in E: B[l]=build([NX if 'next' in l else WY,'exe',f'wyve-next/{n}.wyv' if 'next' in l and os.path.exists(f'wyve-next/{n}.wyv') else f'wyve/{n}.wyv','-o',o[l]],here,o[l],E[l])
     m={l:[] for l in L}; cpu={l:[] for l in L}; ok={}
     for r in range(R+1):
         q=[l for l in L if B[l]]; random.Random(f'{n}{r}').shuffle(q)
