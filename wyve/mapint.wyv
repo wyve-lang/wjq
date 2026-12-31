@@ -1,0 +1,10 @@
+int main(void)
+{
+    MutableDictionary<Integer, Integer> *m = [MutableDictionary dictionaryWithCapacity:1000000];
+    for (Integer i = 0; i < 1000000; i++) { m[(i * 2654435761) & 2147483647] = i * 3 + 7; }
+    Integer acc = 0;
+    for (Integer i = 0; i < 1000000; i++) { acc += m[(i * 2654435761) & 2147483647]; }
+    for (Integer i = 0; i < 500000; i++) { [m removeObjectForKey:(i * 2654435761) & 2147483647]; }
+    Log(@"%zd", acc + (Integer)m.count);
+    return 0;
+}

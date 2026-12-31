@@ -1,0 +1,17 @@
+int main(void)
+{
+    UInteger n = 50000000;
+    MutableArray<Byte> *composite = [MutableArray arrayWithLength:n];
+    for (UInteger p = 2; p * p < n; p++) {
+        if (composite[p] == 0) {
+            for (UInteger j = p * p; j < n; j += p) { composite[j] = 1; }
+        }
+    }
+    Integer count = 0;
+    Integer sum = 0;
+    for (UInteger i = 2; i < n; i++) {
+        if (composite[i] == 0) { count += 1; sum += (Integer)i; }
+    }
+    Log(@"%zd", count ^ sum);
+    return 0;
+}

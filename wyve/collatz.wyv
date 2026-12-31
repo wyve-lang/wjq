@@ -1,0 +1,22 @@
+@interface Collatz
++ (Integer)stepsFrom:(Integer)start;
+@end
+@implementation Collatz
++ (Integer)stepsFrom:(Integer)start
+{
+    Integer n = start;
+    Integer steps = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = n * 3 + 1; }
+        steps += 1;
+    }
+    return steps;
+}
+@end
+int main(void)
+{
+    Integer total = 0;
+    for (Integer i = 1; i <= 1000000; i++) { total += [Collatz stepsFrom:i]; }
+    Log(@"%zd", total);
+    return 0;
+}

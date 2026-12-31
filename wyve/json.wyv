@@ -1,0 +1,9 @@
+int main(void)
+{
+    Result<String *> *raw = [String stringWithContentsOfFile:@"/tmp/grace_std_bench/payload.json"];
+    if (!raw.ok) { return 1; }
+    Result<JSON *> *doc = [JSON JSONWithString:raw.value];
+    if (!doc.ok) { return 2; }
+    Log(@"%zu", doc.value.count);
+    return 0;
+}

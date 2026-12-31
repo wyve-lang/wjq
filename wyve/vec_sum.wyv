@@ -1,0 +1,9 @@
+int main(void)
+{
+    MutableArray<Integer> *v = [MutableArray arrayWithCapacity:1000000];
+    for (Integer i = 0; i < 1000000; i++) { [v addObject:(i * 17 + 3) % 997]; }
+    Integer acc = 0;
+    for (int p = 0; p < 500; p++) { for (Integer x in v) { acc += x; } }
+    Log(@"%zd", acc);
+    return 0;
+}

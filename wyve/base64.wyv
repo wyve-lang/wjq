@@ -1,0 +1,14 @@
+int main(void)
+{
+    UInteger n = 33554432;
+    MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
+    for (UInteger i = 0; i < n; i += 4096) { b[i] = (Byte)((i * 13 + 5) & 255); }
+    String *text = [[Data dataWithBytes:b length:n] base64EncodedString];
+    Result<Data *> *back = [Data dataWithBase64EncodedString:text];
+    if (!back.ok) { return 2; }
+    Array<Byte> *d = back.value.bytes;
+    Integer sum = (Integer)d.count;
+    for (UInteger j = 0; j < d.count; j += 4096) { sum += d[j]; }
+    Log(@"%zd", sum);
+    return 0;
+}

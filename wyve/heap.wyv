@@ -1,0 +1,61 @@
+// A heap with four children for each place. Taking the greatest walks the hole down to a leaf first, and then up.
+@interface Heap
+@bounds(h: n)
++ (void)up:(Integer *)h count:(UInteger)n from:(UInteger)start with:(Integer)x;
+@bounds(h: n)
++ (void)fill:(Integer *)h count:(UInteger)n live:(UInteger)live with:(Integer)x;
+@end
+@implementation Heap
++ (void)up:(Integer *)h count:(UInteger)n from:(UInteger)start with:(Integer)x
+{
+    UInteger i = start;
+    while (i > 0) {
+        UInteger p = (i - 1) / 4;
+        if (h[p] >= x) { break; }
+        h[i] = h[p];
+        i = p;
+    }
+    h[i] = x;
+}
++ (void)fill:(Integer *)h count:(UInteger)n live:(UInteger)live with:(Integer)x
+{
+    UInteger i = 0;
+    UInteger c = 1;
+    while (c + 3 < live) {
+        UInteger a = h[c + 1] > h[c] ? c + 1 : c;
+        UInteger b = h[c + 3] > h[c + 2] ? c + 3 : c + 2;
+        UInteger m = h[b] > h[a] ? b : a;
+        h[i] = h[m];
+        i = m;
+        c = 4 * i + 1;
+    }
+    if (c < live) {
+        UInteger m = c;
+        for (UInteger k = c + 1; k < live; k++) { if (h[k] > h[m]) { m = k; } }
+        h[i] = h[m];
+        i = m;
+    }
+    [Heap up:h count:n from:i with:x];
+}
+@end
+int main(void)
+{
+    UInteger n = 1000000;
+    MutableArray<Integer> *h = [MutableArray arrayWithLength:n];
+    Integer st = 42;
+    for (UInteger i = 0; i < n; i++) {
+        st = (st * 1103515245 + 12345) & 2147483647;
+        [Heap up:h count:n from:i with:st];
+    }
+    Integer prev = 9223372036854775807;
+    Integer chk = 0;
+    for (UInteger live = n; live > 0; live--) {
+        Integer x = h[0];
+        if (x > prev) { return 2; }
+        prev = x;
+        chk = (chk * 31 + x) & 2147483647;
+        if (live > 1) { [Heap fill:h count:n live:live - 1 with:h[live - 1]]; }
+    }
+    Log(@"%zd", chk);
+    return 0;
+}

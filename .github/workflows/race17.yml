@@ -1,0 +1,26 @@
+name: race17
+on: {push: {branches: [race-17]}}
+permissions: {contents: read}
+jobs:
+  race:
+    strategy: {fail-fast: false, matrix: {machine: [1, 2, 3, 4, 5]}}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: egoist/grace, path: grace, ref: 624c0f4d45e75d4f6f4039bdd82c23636c5e48c8}
+      - uses: actions/checkout@v4
+        with: {repository: yetone/ichor, path: ichor, ref: d70ea71b319ab5192fd77b053b34fd8bfab73aed}
+      - name: Compilers, as released
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
+          get() { curl -sSfL --retry 3 -o "$2" "https://github.com/$1"; echo "$3  $2" | sha256sum -c --quiet; }
+          get wyve-lang/wyve/releases/download/v0.8.0/wyvec-linux-x86_64.tar.xz w.tar.xz cb2ebe7a0b91e0c7c6e06aa19bfff603008b658a2431de58df7a1eb41a97a588
+          get egoist/grace/releases/download/v0.4.2/grace-v0.4.2-x86_64-unknown-linux-gnu.tar.gz g.tar.gz 103ec8eb59d3ded3670f040f9deb2290f528b467a6e93a502457fbdb8255cecc
+          get yetone/ichor/releases/download/v0.14.0/ichor-0.14.0-linux-x64 ic f4074453c3f7591be601fe46b36b55308c18a8b7abd00b2c92cc2565cbb8b920
+          mkdir gt; tar xf w.tar.xz; tar xf g.tar.gz -C gt; find gt -maxdepth 3 | head; chmod +x ic; mkdir -p ichor/build; cp ic ichor/build/ichor
+          echo "GRACE=$(find "$PWD/gt" -name grace -type f | head -1)" >> "$GITHUB_ENV"
+      - run: |
+          wyvec-linux-x86_64/wyvec --version; "$GRACE" --version || true; ichor/build/ichor --version || true
+          python3 race17.py wyvec-linux-x86_64/wyvec "$GRACE" ichor/build/ichor grace ichor 9

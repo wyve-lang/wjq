@@ -1,0 +1,40 @@
+@interface Norm
+@bounds(v: n)
+@fp(reassoc)
++ (double)row:(double)i of:(const double *restrict)v count:(UInteger)n;
+@bounds(v: n)
+@fp(reassoc)
++ (double)column:(double)i of:(const double *restrict)v count:(UInteger)n;
+@end
+@implementation Norm
+// 1 / ((i + j)(i + j + 1) / 2 + i + 1): all of it is whole and exact in a double
++ (double)row:(double)i of:(const double *restrict)v count:(UInteger)n
+{
+    double sum = 0.0;
+    for (UInteger j = 0; j < n; j++) { sum += v[j] / ((i + (double)j) * (i + (double)j + 1.0) * 0.5 + i + 1.0); }
+    return sum;
+}
++ (double)column:(double)i of:(const double *restrict)v count:(UInteger)n
+{
+    double sum = 0.0;
+    for (UInteger j = 0; j < n; j++) { sum += v[j] / ((i + (double)j) * (i + (double)j + 1.0) * 0.5 + (double)j + 1.0); }
+    return sum;
+}
+@end
+int main(void)
+{
+    double u[2000]; double v[2000]; double t[2000];
+    for (UInteger i = 0; i < 2000; i++) { u[i] = 1.0; }
+    for (int k = 0; k < 10; k++) {
+        for (UInteger i = 0; i < 2000; i++) { t[i] = [Norm row:(double)i of:u count:2000]; }
+        for (UInteger i = 0; i < 2000; i++) { v[i] = [Norm column:(double)i of:t count:2000]; }
+       
+        for (UInteger i = 0; i < 2000; i++) { t[i] = [Norm row:(double)i of:v count:2000]; }
+        for (UInteger i = 0; i < 2000; i++) { u[i] = [Norm column:(double)i of:t count:2000]; }
+       
+    }
+    double vbv = 0.0; double vv = 0.0;
+    for (UInteger i = 0; i < 2000; i++) { vbv += u[i] * v[i]; vv += v[i] * v[i]; }
+    Log(@"%zd", (Integer)(sqrt(vbv / vv) * 1000000000.0));
+    return 0;
+}

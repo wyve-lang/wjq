@@ -1,0 +1,15 @@
+int main(void)
+{
+    UInteger n = 2000000;
+    MutableArray<Integer> *a = [MutableArray arrayWithLength:n];
+    Integer st = 42;
+    for (UInteger i = 0; i < n; i++) { st = (st * 1103515245 + 12345) & 2147483647; a[i] = st; }
+    [a sort];
+    Integer chk = 0;
+    for (UInteger i = 0; i < n; i++) {
+        if (i > 0 && a[i - 1] > a[i]) { return 2; }
+        chk = (chk * 31 + a[i]) & 2147483647;
+    }
+    Log(@"%zd", chk);
+    return 0;
+}

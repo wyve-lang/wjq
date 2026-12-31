@@ -1,0 +1,20 @@
+@interface Churn
++ (Integer)round:(Integer)r;
+@end
+@implementation Churn
++ (Integer)round:(Integer)r
+{
+    MutableArray<Integer> *v = [MutableArray arrayWithCapacity:1000000];
+    for (Integer i = 0; i < 1000000; i++) { [v addObject:(i * 17 + r) % 997]; }
+    Integer s = 0;
+    for (Integer x in v) { s += x; }
+    return s;
+}
+@end
+int main(void)
+{
+    Integer total = 0;
+    for (Integer r = 0; r < 500; r++) { total += [Churn round:r]; }
+    Log(@"%zd", total);
+    return 0;
+}

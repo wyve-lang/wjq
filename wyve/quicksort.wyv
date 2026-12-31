@@ -1,0 +1,41 @@
+@interface Quick
+@bounds(a: n)
++ (void)sort:(Integer *)a count:(UInteger)n from:(Integer)lo to:(Integer)hi;
+@end
+@implementation Quick
++ (void)sort:(Integer *)a count:(UInteger)n from:(Integer)lo to:(Integer)hi
+{
+    if (lo >= hi) { return; }
+    Integer pivot = a[lo + (hi - lo) / 2];
+    Integer i = lo;
+    Integer j = hi;
+    while (i <= j) {
+        while (a[i] < pivot) { i += 1; }
+        while (a[j] > pivot) { j -= 1; }
+        if (i <= j) {
+            Integer t = a[i];
+            a[i] = a[j];
+            a[j] = t;
+            i += 1;
+            j -= 1;
+        }
+    }
+    if (lo < j) { [Quick sort:a count:n from:lo to:j]; }
+    if (i < hi) { [Quick sort:a count:n from:i to:hi]; }
+}
+@end
+int main(void)
+{
+    UInteger n = 2000000;
+    MutableArray<Integer> *a = [MutableArray arrayWithLength:n];
+    Integer st = 42;
+    for (UInteger i = 0; i < n; i++) { st = (st * 1103515245 + 12345) & 2147483647; a[i] = st; }
+    [Quick sort:a count:n from:0 to:(Integer)n - 1];
+    Integer chk = 0;
+    for (UInteger i = 0; i < n; i++) {
+        if (i > 0 && a[i - 1] > a[i]) { return 2; }
+        chk = (chk * 31 + a[i]) & 2147483647;
+    }
+    Log(@"%zd", chk);
+    return 0;
+}
