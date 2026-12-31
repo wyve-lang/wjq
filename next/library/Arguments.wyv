@@ -1,0 +1,12 @@
+// `[ProcessInfo arguments]`, the first of which is the program itself.
+@interface Wyve$Arguments
++ (Array<String *> *)arguments;
+@end
+@implementation Wyve$Arguments
++ (Array<String *> *)arguments
+{
+    MutableArray<String *> *all = [MutableArray array];
+    for (UInteger i = 0; i < [ProcessInfo argumentCount]; i++) { [all addObject:[ProcessInfo argumentAtIndex:i]]; }
+    return all;
+}
+@end

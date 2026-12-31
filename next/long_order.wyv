@@ -1,0 +1,8 @@
+    if (n > 32) {
+        Wyve$UInteger i = [Wyve$Bytes orderDifferenceOf:self.bytes and:other.bytes count:n];
+        if (n > 32 && n <= 64) {
+            Wyve$UInteger k = i < n ? i : 0;
+            int above = self[k] > other[k] ? 1 : 0;
+            int below = self[k] < other[k] ? 1 : 0;
+            return above - below;
+        }
