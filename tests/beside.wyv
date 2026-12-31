@@ -4,6 +4,7 @@
 //     ./beside ./wjq shapes 1 500        `{a, b: .c}` over many objects, plain, odd and broken ones
 //     ./beside ./wjq contains 1 2000     `contains` on arrays, texts, objects and numbers in each other
 //     ./beside ./wjq turns 1 500         `last(recurse(f))`, and updates that go on from it
+//     ./beside ./wjq branches 1 500      filters with several results in each other, and what is put aside on the way
 @interface C : CLibrary
 @symbol("system")
 + (int)run:(String *)command;
@@ -46,12 +47,15 @@ typedef struct { String *options; String *filter; String *input; } Case;
 - (Case)shapes;
 - (Case)contains;
 - (Case)turns;
+- (String *)several:(int)deep;
+- (Case)branches;
 @end
 @implementation Made
 - (Case)make:(String *)kind
 {
     if ([kind isEqualToString:@"shapes"]) { return [self shapes]; }
     if ([kind isEqualToString:@"contains"]) { return [self contains]; }
+    if ([kind isEqualToString:@"branches"]) { return [self branches]; }
     return [self turns];
 }
 - (String *)repeated:(String *)s times:(int)n
@@ -145,6 +149,36 @@ typedef struct { String *options; String *filter; String *input; } Case;
         default: return [d of:@"(.deep.a.a)? = 1~(.deep.a.a)? |= 2~.deep.a? = 3~(.deep|.a)? += 1"];
     }
 }
+- (String *)several:(int)deep
+{
+    Dice *d = self.dice; String *leaf = [d of:@".~.[]?~1,2~[.]~{a:.}~{a:(1,[2]),b:.}~[1,[2,{b:3}]]~range(3)~.a?~[.[]?]~..~{\"k\":[.,.]}~(1,[2],{c:[3]})~empty~[range(3)|[.]]"];
+    if (deep > 3 || [d oneIn:4]) { return leaf; }
+    String *a = [self several:deep + 1]; String *b = [self several:deep + 1];
+    switch ([d below:20]) {
+        case 0: case 1: case 2: return [String stringWithFormat:@"(%@ | %@)", a, b];
+        case 3: case 4: return [String stringWithFormat:@"(%@, %@)", a, b];
+        case 5: return [String stringWithFormat:@"[%@]", a];
+        case 6: return [String stringWithFormat:@"reduce (%@) as $x ([]; . + [$x] | .[-3:])", a];
+        case 7: return [String stringWithFormat:@"reduce (%@) as $x ({}; .[$x|type] = $x | .n = [$x])", a];
+        case 8: return [String stringWithFormat:@"foreach (%@) as $x ([]; [$x, .[0]]; ., [$x])", a];
+        case 9: return [String stringWithFormat:@"last(%@)", a];
+        case 10: return [String stringWithFormat:@"limit(3; %@)", a];
+        case 11: return [String stringWithFormat:@"first(%@)", a];
+        case 12: return [String stringWithFormat:@"(label $f | %@ | if type == \"array\" then ., break $f else . end)", a];
+        case 13: return [String stringWithFormat:@"(try (%@ | if type == \"object\" then error([.]) else . end) catch [., 1])", a];
+        case 14: return [String stringWithFormat:@"((%@) as $v | [$v, (%@)])", a, b];
+        case 15: return [String stringWithFormat:@"((%@) // (%@))", a, b];
+        case 16: return [String stringWithFormat:@"[paths] as $p | [getpath($p[]) | %@]", a];
+        case 17: return [String stringWithFormat:@"{x: (%@), y: [%@]}", a, b];
+        case 18: return [String stringWithFormat:@"[(%@) | tojson, $ENV.HOME == null]", a];
+        default: return [String stringWithFormat:@"([%@] | sort_by(tojson) | group_by(type)[])", a];
+    }
+}
+- (Case)branches
+{
+    String *f = [self several:0]; String *in = [self.dice of:@"null~[1,[2,3],{\"a\":[4]}]~{\"a\":{\"a\":[1,2]},\"b\":[[],{}]}~[[[1]],[2]]\n{\"a\":5}~7"];
+    return (Case){@"-c", [String stringWithFormat:@"[limit(400; %@)]", f], in};
+}
 - (Case)turns
 {
     Dice *d = self.dice; int n = 1 + [d below:40]; MutableArray<String *> *parts = [MutableArray array]; int steps = [d below:4], stop = [d below:steps + 1];
@@ -170,7 +204,7 @@ typedef struct { String *options; String *filter; String *input; } Case;
 
 int main(void)
 {
-    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns SEED N"); return 2; }
+    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches SEED N"); return 2; }
     String *kind = [ProcessInfo argumentAtIndex:2]; int n = [[ProcessInfo argumentAtIndex:4] intValue];
     Made *made = [Made new]; made.dice = [Dice new]; made.dice.state = (UInt64)[[ProcessInfo argumentAtIndex:3] intValue] * 7919 + 88172645463325252;
     String *folder = @"beside.tmp";

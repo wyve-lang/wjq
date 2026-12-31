@@ -25,7 +25,7 @@
     if (self.cells.count != (UInteger)self.cellsKept) { [self.cells removeObjectsInRange:MakeRange((UInteger)self.cellsKept, self.cells.count - (UInteger)self.cellsKept)]; }
     if (self.slots.count != (UInteger)self.slotsKept) { [self.slots removeObjectsInRange:MakeRange((UInteger)self.slotsKept, self.slots.count - (UInteger)self.slotsKept)]; }
     if (self.bytes.count != (UInteger)self.bytesKept) { [self.bytes removeObjectsInRange:MakeRange((UInteger)self.bytesKept, self.bytes.count - (UInteger)self.bytesKept)]; }
-    self.direct = -1;
+    self.direct = -1; self.held = 0;
     // what is remembered of texts that may be gone
     self.pattern = (Value){VNone, 0, 0}; self.patternFlags = (Value){VNone, 0, 0}; self.plainFrom = 0; self.plainTo = 0; self.longAt = -1; self.surroundings = (Value){VNull, 0, 0};
 }
@@ -42,7 +42,8 @@
     return at;
 }
 // An array of what lies in `found` from `from` on.
-- (void)find:(Value)v { [self.found addObject:(Held){v.kind, v.len, v.x}]; }
+- (void)hold:(Value)v { if (v.kind == VArray || v.kind == VObject) { self.held = (int)self.cells.count; } }
+- (void)find:(Value)v { if (v.kind == VArray || v.kind == VObject) { self.held = (int)self.cells.count; } [self.found addObject:(Held){v.kind, v.len, v.x}]; }
 - (Value)foundAt:(int)i { Held h = self.found[i]; return (Value){h.kind, h.len, h.x}; }
 - (Value)array:(int)from
 {

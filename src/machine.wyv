@@ -89,6 +89,7 @@
 @property BOOL bareKeys;                     // and its keys are not in arrays of their own
 @property BOOL owning;                       // a pair is added to an object that nobody else has
 @property int closed;                         // the node that the last `)` ended, and one more: a `?` behind it is about all of it
+@property int held;                           // up to here `cells` may have something of a value that was put aside: see `goBack:`
 @property int turner;                         // the function that is `recurse/1` of the language, and one more
 @property BOOL changed;                      // for `findOwned:`, as all of these: how each node was come by, 1 for owned and 2 for not,
 @property MutableArray<Byte> *reach;
@@ -148,6 +149,7 @@
 - (Value)merge:(Value)a with:(Value)b;
 - (Value)binary:(int)op of:(Value)a and:(Value)b;
 - (Value)keys:(Value)v sorted:(BOOL)sorted;
+- (void)hold:(Value)v;
 - (void)begin:(int)then;
 - (void)collect:(Value)v then:(int)then;
 - (void)spill:(Value)v;
@@ -270,6 +272,7 @@
 - (Value)group:(int)first from:(int)start to:(int)end of:(Value)v;
 - (void)cutWays:(int)n;
 - (void)leave:(int)kind node:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k i:(int)i;
+- (void)goBack:(int)n;
 - (void)cannotIterate:(Value)v;
 - (Value)each:(Value)v with:(int)u;
 - (Value)at:(Value)key of:(Value)v with:(int)u;

@@ -19,7 +19,7 @@ typedef enum : int { MEval, MArguments, MStart, MObject, MEach, MGive, MBack, MW
 // What is still to be tried: a filter, the rest of an array or a range, what a `reduce` came to. WDone is where `eval` began, WTry a `try`,
 // and WLeft says that a result has gone on from the `try` at `i`, so that errors behind it are not its own.
 typedef enum : int { WDone, WEval, WEach, WRange, WRecurse, WAlternative, WReduce, WLast, WTry, WLeft } WayKind;
-typedef struct { int kind; int node; int env; int next; int i; int envs; int thens; Value v; Value p; } Way2;
+typedef struct { int kind; int node; int env; int next; int i; int envs; int thens; int cells; Value v; Value p; } Way2;
 typedef struct { int name; int kind; int depth; int arity; int function; } Scope;     // kind 0: variable, 1: closure, 2: function, 3: label
 // `both`: of which `$a` among the arguments the body also asks for `a`, the filter that was given
 typedef struct { int body; int arity; int depth; int one; int dollars; int both; } Function;

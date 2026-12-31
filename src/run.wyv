@@ -480,7 +480,14 @@
 - (void)cutWays:(int)n { while ((int)self.ways.count > n) { [self.ways removeLastObject]; } }
 - (void)leave:(int)kind node:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k i:(int)i
 {
-    [self.ways addObject:(Way2){kind, n, env, k, i, self.envsUsed, self.thensUsed, v, p}];
+    [self.ways addObject:(Way2){kind, n, env, k, i, self.envsUsed, self.thensUsed, (int)self.cells.count, v, p}];
+}
+// What was made since there were `n` cells was for results that are dealt with, but for what was put aside: in `found`, or as what a
+// `reduce`, a `foreach` or a `last` has come to. All these call `hold:`.
+- (void)goBack:(int)n
+{
+    int to = MAX(n, self.held); if (self.direct >= 0) { to = MAX(to, self.directEnd); }
+    if ((int)self.cells.count > to) { [self.cells removeObjectsInRange:MakeRange((UInteger)to, self.cells.count - (UInteger)to)]; if (self.filled >= to) { self.filled = -1; } }
 }
 - (void)cannotIterate:(Value)v { [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
 // Gives each result of `n` to `k`. What is still to be tried lies in `ways`, the last one first: when a result is dealt with, the machine goes
@@ -681,20 +688,20 @@
                 case KAlternative: if ([Machine isTrue:v]) { self.thens[k].count = 1; k = t.next; } else { mode = MBack; } break;
                 case KReduce: {
                     Node d = self.nodes[t.node]; int e = [self push:(Env){v, -1, 0, t.env}]; mode = MBack;
-                    if (self.nodes[d.c].one != 0) { Value x = [self one:d.c of:t.v env:e]; self.thens[k].v = x; break; }
+                    if (self.nodes[d.c].one != 0) { Value x = [self one:d.c of:t.v env:e]; self.thens[k].v = x; [self hold:x]; break; }
                     int last = [self then:(Then){.kind = KLast, .v = null}];
-                    [self eval:d.c of:t.v at:none env:e then:last]; Value x = self.thens[last].v; self.thens[k].v = x; break;
+                    [self eval:d.c of:t.v at:none env:e then:last]; Value x = self.thens[last].v; self.thens[k].v = x; [self hold:x]; break;
                 }
                 case KForeach: {
                     Node d = self.nodes[t.node]; env = [self push:(Env){v, -1, 0, t.env}]; p = none;
                     if (self.nodes[d.c].one != 0) {
-                        v = [self one:d.c of:t.v env:env]; self.thens[k].v = v; k = t.next;
+                        v = [self one:d.c of:t.v env:env]; self.thens[k].v = v; [self hold:v]; k = t.next;
                         if (d.d >= 0) { n = d.d; mode = MEval; }
                         break;
                     }
                     self.thens[k].v = null; k = [self then:(Then){.kind = KRange, .node = d.d, .next = t.next, .env = env, .i = k}]; n = d.c; v = t.v; mode = MEval; break;
                 }
-                case KRange: self.thens[t.i].v = v; k = t.next; if (t.node >= 0) { n = t.node; env = t.env; p = none; mode = MEval; } break;
+                case KRange: self.thens[t.i].v = v; [self hold:v]; k = t.next; if (t.node >= 0) { n = t.node; env = t.env; p = none; mode = MEval; } break;
                 case KBind: env = [self push:(Env){v, -1, 0, t.env}]; n = t.node; v = t.v; p = t.p; k = t.next; mode = MEval; break;
                 case KArgument: chain = [self push:(Env){v, -1, 0, t.count}]; i = t.i + 1; n = t.node; v = t.v; p = t.p; env = t.env; k = t.next; mode = MArguments; break;
                 case KStart: start = v; n = t.node; v = t.v; p = t.p; env = t.env; k = t.next; mode = MStart; break;
@@ -716,7 +723,7 @@
                     self.thens[k].count = t.count - 1; k = t.next;
                     if (t.count <= 1) { [self cutWays:t.i]; }
                     break;
-                case KLast: self.thens[k].v = v; self.thens[k].p = p; self.thens[k].count = 1; mode = MBack; break;
+                case KLast: self.thens[k].v = v; self.thens[k].p = p; [self hold:v]; [self hold:p]; self.thens[k].count = 1; mode = MBack; break;
                 case KPath:
                     k = t.next;
                     if (t.i == 1) { p = (Value){VLost, 0, v.kind == VNull ? 1 : 0}; break; }
@@ -753,6 +760,7 @@
           } else {
             int last = (int)self.ways.count - 1; Way2 w = self.ways[last];
             self.envsUsed = w.envs; self.thensUsed = w.thens; k = w.next;
+            if ((int)self.cells.count > w.cells) { [self goBack:w.cells]; }
             switch (w.kind) {
                 case WDone: [self.ways removeLastObject]; return 0;
                 case WEval: [self.ways removeLastObject]; n = w.node; v = w.v; p = w.p; env = w.env; mode = MEval; break;
