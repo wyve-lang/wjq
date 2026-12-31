@@ -162,3 +162,12 @@ reduce range(3) as $i ([]; [.[], $i] | reverse)
 [1, [2]] | map(type | length)
 "a" | type + "x", type
 {a: (null // false // 1 | type), b: false, c: [true, false]}
+def f($n): if $n > . then "a" else f($n + 1) end; 5 | f(0)
+"a" | def f($n): if . < $n then 1 else 2 end; f(3), f("b")
+[limit(5; 1 | recurse(. - 1))]
+[limit(3; "a" | recurse(. + "b"))]
+null | [limit(3; recurse(. + 1))]
+[range(3) | if . == 1 then "x", "y" else . end]
+[1, "a", null, [], {}] | [.[] | if . < 2 then "l", "m" else "g" end]
+[nan] | [.[] | if . < . then 1, 2 else 3 end]
+[-0 | (. + 0, . - 0) | 1 / (. + 1), .]

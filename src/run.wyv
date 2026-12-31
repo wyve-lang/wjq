@@ -543,7 +543,13 @@
                 case OIdentity: mode = MGive; break;
                 case OEmpty: mode = MBack; break;
                 case OPipe:
-                    if (p.kind == VNone && self.nodes[d.a].most != 0) { v = [self arg:d.a of:v env:env]; if (v.kind == VNone) { mode = MBack; } n = d.b; break; }
+                    if (p.kind == VNone && self.nodes[d.a].most != 0) {
+                        Node q = self.nodes[d.a];
+                        if (q.op == OBinary && v.kind == VNumber && self.nodes[q.a].op == OIdentity && self.nodes[q.b].op == OConst && self.nodes[q.b].v.kind == VNumber) {
+                            if (q.c == '+') { v = (Value){VNumber, 0, v.x + self.nodes[q.b].v.x}; n = d.b; break; }
+                            if (q.c == '-') { v = (Value){VNumber, 0, v.x - self.nodes[q.b].v.x}; n = d.b; break; }
+                        }
+                        v = [self arg:d.a of:v env:env]; if (v.kind == VNone) { mode = MBack; } n = d.b; break; }
                     k = [self then:(Then){.kind = KPipe, .node = d.b, .next = k, .env = env}]; n = d.a; break;
                 case OComma: {
                     // a first part with one result, for something that only puts it away: the rest needs no way back to it
@@ -562,7 +568,18 @@
                     [self leave:WEval node:d.b of:v at:p env:env then:k i:0]; n = d.a; break;
                 }
                 case OIf:
-                    if (self.nodes[d.a].one != 0) { Value c = [self one:d.a of:v env:env]; n = [Machine isTrue:c] ? d.b : d.c; break; }
+                    if (self.nodes[d.a].one != 0) {
+                        // most often two numbers that are at hand are compared
+                        Node q = self.nodes[d.a];
+                        if (q.op == OBinary) {
+                            Node l = self.nodes[q.a], r = self.nodes[q.b];
+                            Value a = l.op == OIdentity ? v : l.op == OVariable && l.a == 0 ? self.envs[env].v : l.v, b = r.op == OIdentity ? v : r.op == OVariable && r.a == 0 ? self.envs[env].v : r.v;
+                            if (a.kind == VNumber && b.kind == VNumber && (l.op == OIdentity || l.op == OConst || (l.op == OVariable && l.a == 0)) && (r.op == OIdentity || r.op == OConst || (r.op == OVariable && r.a == 0))) {
+                                int is = [Machine compare:q.c of:a and:b]; if (is >= 0) { n = is != 0 ? d.b : d.c; break; }
+                            }
+                        }
+                        Value c = [self one:d.a of:v env:env]; n = [Machine isTrue:c] ? d.b : d.c; break;
+                    }
                     k = [self then:(Then){.kind = KPipe, .node = n, .next = k, .env = env, .i = 1, .v = v, .p = p}]; n = d.a; p = none; break;
                 case OCall:
                     if (d.c == 0) { env = [self up:env by:d.d]; n = self.functions[d.a].body; break; }
