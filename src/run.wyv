@@ -118,11 +118,11 @@
 {
     int count = (int)self.cells.count; if (count == from) { return v; }
     if (v.kind == VObject && v.len > 0) {
-        int at = (int)v.x; if (at < from + 2) { return v; }
+        int at = (int)v.x; if (at < from + 1) { return v; }
         int size = 2 * v.len, room = self.cells[at - 1].kind; if (size > 64 || room > 128 || self.cells[at - 1].len != size) { return v; }
         for (int i = 1; i < size; i += 2) { Value x = self.cells[at + i]; if ((x.kind == VArray || x.kind == VObject) && (int)x.x >= from) { return v; } }
-        if (at > from + 2) { for (int i = 0; i < size + 2; i++) { self.cells[from + i] = self.cells[at - 2 + i]; } }
-        v.x = from + 2; from += 2 + room;
+        if (at > from + 1) { for (int i = 0; i < size + 1; i++) { self.cells[from + i] = self.cells[at - 1 + i]; } }
+        v.x = from + 1; from += 1 + room;
     } else if (v.kind == VObject || v.kind == VArray) { return v; }
     if (count > from) { [self.cells removeObjectsInRange:MakeRange((UInteger)from, (UInteger)(count - from))]; }
     return v;
@@ -193,8 +193,8 @@
         }
         steps += 1;
     }
-    int was = (int)self.cells.count, at = was + 2;
-    [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){n, n, 0}];
+    int was = (int)self.cells.count, at = was + 1;
+    [self.cells addObject:(Value){n, n, 0}];
     for (int i = 0; i < n; i += 64) {
         Value piece[64]; int many = MIN(64, n - i);
         if (first < 0) { for (int j = 0; j < 64; j++) { piece[j] = (Value){VNumber, 0, start.x + (double)(i + j) * by}; } if (i == 0) { piece[0] = start; } }
@@ -284,7 +284,7 @@
 - (Value)group:(int)first from:(int)start to:(int)end of:(Value)v
 {
     int n = end - start, from = (int)v.x;
-    [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){n, n, 0}];
+    [self.cells addObject:(Value){n, n, 0}];
     int at = (int)self.cells.count;
     for (int j = start; j < end; j += 64) {
         Value piece[64]; int many = MIN(64, end - j);
@@ -413,7 +413,7 @@
                     Value x = [self arg:self.kids[d.b + 2 * i + 1] of:v env:env]; if (self.state != 0) { return none; }
                     o = [self put:x key:key in:o];
                 }
-                self.cells[(int)o.x - 2].len = 0;       // the states on the way to it are gone
+                UInt64 index = (UInt64)self.cells[(int)o.x - 1].x; self.cells[(int)o.x - 1].x = (double)(index >> 1 << 1);       // the states on the way to it are gone
                 return o;
             }
             case OLast: {
@@ -457,7 +457,7 @@
             }
             case OUpdate: {
                 Value x = none;
-                if (d.d != 0 && v.kind == VObject && v.len > 0 && self.cells[(int)v.x - 2].len == 0) {
+                if (d.d != 0 && v.kind == VObject && v.len > 0 && ((UInt64)self.cells[(int)v.x - 1].x & 1) == 0) {
                     Value key = self.nodes[self.nodes[d.a].b].v, old = {VNull, 0, 0}; int i = [self find:key in:v];
                     if (i >= 0) { old = self.cells[(int)v.x + 2 * i + 1]; }
                     x = [self kept:d.b of:d.c == '|' ? old : v env:env]; if (self.state != 0) { return none; }
@@ -923,19 +923,20 @@
 }
 - (Value)each:(Value)v with:(int)u
 {
-    BOOL pairs = v.kind == VObject; int at = [Machine place:v], from = (int)self.found.count;
+    BOOL pairs = v.kind == VObject; int at = [Machine place:v], size = pairs ? 2 * v.len : v.len;
     if (v.kind == VNull) { return v; }
     if (v.kind != VArray && !pairs) { return [self fail:[String stringWithFormat:@"Cannot iterate over %@", [self shown:v]]]; }
-    for (int i = 0; i < v.len; i++) {
-        Value x = [self follow:self.cells[pairs ? at + 2 * i + 1 : at + i] with:u];
-        if (self.state != 0) { [self cutFound:from]; return x; }
-        if (pairs) { [self find:self.cells[at + 2 * i]]; }
-        [self find:x];
+    if (size == 0) { return (Value){v.kind, 0, 0}; }
+    // right where they stay. What is made for one of them comes behind that.
+    int to = [self room:size]; self.held = (int)self.cells.count;
+    for (int i = pairs ? 1 : 0; i < size; i += pairs ? 2 : 1) {
+        Value x = [self follow:self.cells[at + i] with:u];
+        if (self.state != 0) { return x; }
+        if (pairs) { self.cells[to + i - 1] = self.cells[at + i - 1]; }
+        self.cells[to + i] = x; [self hold:x];
     }
-    if (!pairs) { return [self array:from]; }
-    Value all = [self array:from];
-    if (all.len > 0) { self.cells[(int)all.x - 1].kind = all.len; }
-    return (Value){VObject, all.len / 2, all.x};
+    self.cells[to - 1].len = size;
+    return (Value){v.kind, v.len, to};
 }
 - (Value)at:(Value)key of:(Value)v with:(int)u
 {
@@ -1279,14 +1280,14 @@
             if (v.len == 0) { return (Value){VArray, 0, 0}; }
             // right where it is to be
             int was = (int)self.cells.count, n = 0;
-            [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){0, 0, 0}];
+            [self.cells addObject:(Value){0, 0, 0}];
             for (int i = 0; i < v.len; n += 1) {
                 Byte c = self.bytes[at + i]; int x = (int)c;
                 if (x < 128) { i += 1; } else { x = [Regex letterIn:self.bytes length:self.bytes.count at:at + i]; i += [Regex stepIn:c]; }
                 [self.cells addObject:(Value){VNumber, 0, (double)x}];
             }
-            self.cells[was + 1] = (Value){n, n, 0};
-            return (Value){VArray, n, was + 2};
+            self.cells[was] = (Value){n, n, 0};
+            return (Value){VArray, n, was + 1};
         }
         case NImplode: {
             if (v.kind != VArray) { return [self fail:@"implode input must be an array"]; }

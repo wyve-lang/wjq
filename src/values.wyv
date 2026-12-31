@@ -32,10 +32,10 @@
 - (void)cutFound:(int)n { [self.found removeObjectsInRange:MakeRange((UInteger)n, self.found.count - (UInteger)n)]; }
 - (void)cutOut:(int)n { [self.out removeObjectsInRange:MakeRange((UInteger)n, self.out.count - (UInteger)n)]; }
 - (void)cutScopes:(int)n { [self.scopes removeObjectsInRange:MakeRange((UInteger)n, self.scopes.count - (UInteger)n)]; }
-// Room for `n` items, with a header before it: how many there can be, and how many are there.
+// Room for `n` items, with a header before it: how many there can be, and how many are there. Of an object `x` says where its index is in
+// `slots`, times 128, how large that is, 2 ^ k, as `2 * k`, and 1 more if an older state of the object lies here too.
 - (int)room:(int)n
 {
-    [self.cells addObject:(Value){0, 0, 0}];
     [self.cells addObject:(Value){n, 0, 0}];
     int at = (int)self.cells.count;
     for (int i = 0; i < n; i++) { [self.cells addObject:(Value){0, 0, 0}]; }
@@ -49,7 +49,6 @@
 {
     int n = (int)self.found.count - from;
     if (n == 0) { return (Value){VArray, 0, 0}; }
-    [self.cells addObject:(Value){0, 0, 0}];
     [self.cells addObject:(Value){n, n, 0}];
     int at = (int)self.cells.count;
     // by way of a piece: where one array is read while another of the same kind grows, neither may grow where it is
@@ -65,7 +64,7 @@
 - (void)begin:(int)then
 {
     if (self.direct >= 0 && self.direct < then) { return; }
-    [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){0, 0, 0}];
+    [self.cells addObject:(Value){0, 0, 0}];
     self.direct = then; self.directAt = (int)self.cells.count; self.directEnd = self.directAt; self.held = self.directAt;
 }
 - (void)collect:(Value)v then:(int)then
@@ -83,7 +82,7 @@
 {
     if (self.direct != then) { return [self array:from]; }
     int at = self.directAt, n = self.directEnd - at; self.direct = -1;
-    if (n == 0) { if ((int)self.cells.count == at) { [self.cells removeLastObject]; [self.cells removeLastObject]; } return (Value){VArray, 0, 0}; }
+    if (n == 0) { if ((int)self.cells.count == at) { [self.cells removeLastObject]; } return (Value){VArray, 0, 0}; }
     self.cells[at - 1] = (Value){n, n, 0};
     return (Value){VArray, n, at};
 }
@@ -121,10 +120,10 @@
         for (int i = 0; i < o.len; i++) { Value k = self.cells[at + 2 * i]; if (k.len == key.len && (k.x == key.x || [self same:k as:key])) { return i; } }
         return -1;
     }
-    Value index = self.cells[at - 2];
-    if (index.kind == 0) {
-        int most = self.cells[at - 1].kind / 2, size = 16;
-        while (size < 2 * most) { size *= 2; }
+    UInt64 index = (UInt64)self.cells[at - 1].x;
+    if ((index & 126) == 0) {
+        int most = self.cells[at - 1].kind / 2, size = 16; UInt64 k = 4;
+        while (size < 2 * most) { size *= 2; k += 1; }
         int start = (int)self.slots.count;
         for (int i = 0; i < size; i++) { [self.slots addObject:0]; }
         for (int i = 0; i < self.cells[at - 1].len / 2; i++) {
@@ -132,11 +131,11 @@
             while (self.slots[start + (int)h] != 0) { h = (h + 1) & (UInteger)(size - 1); }
             self.slots[start + (int)h] = i + 1;
         }
-        index = (Value){size, index.len, start};
-        self.cells[at - 2] = index;
+        index = ((UInt64)start << 7) | (k << 1) | (index & 1);
+        self.cells[at - 1].x = (double)index;
         if (at <= self.cellsKept) { self.slotsKept = (int)self.slots.count; }     // that of an object which stays has to stay
     }
-    UInteger size = (UInteger)index.kind, h = [self hash:key] & (size - 1); int start = (int)index.x;
+    UInteger size = (UInteger)1 << ((index >> 1) & 63), h = [self hash:key] & (size - 1); int start = (int)(index >> 7);
     for (;;) {
         int i = self.slots[start + (int)h];
         if (i == 0) { return -1; }
@@ -152,7 +151,7 @@
     if (i >= 0) {
         // as large as it has to be, and written once
         int n = 2 * o.len;
-        [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){n, n, 0}];
+        [self.cells addObject:(Value){n, n, 0}];
         int to = (int)self.cells.count;
         for (int j = 0; j < n; j++) { Value x = self.cells[at + j]; if (j == 2 * i + 1) { x = v; } [self.cells addObject:x]; }
         return (Value){VObject, o.len, to};
@@ -162,12 +161,13 @@
         to = [self room:o.len < 4 ? 8 : 4 * o.len];
         for (int j = 0; j < 2 * o.len; j++) { self.cells[to + j] = self.cells[at + j]; }
     } else { stays = YES; }
-    if (stays && self.cells[at - 2].kind != 0) {
-        UInteger size = (UInteger)self.cells[at - 2].kind, h = [self hash:key] & (size - 1); int start = (int)self.cells[at - 2].x;
+    UInt64 index = stays ? (UInt64)self.cells[at - 1].x : 0;
+    if ((index & 126) != 0) {
+        UInteger size = (UInteger)1 << ((index >> 1) & 63), h = [self hash:key] & (size - 1); int start = (int)(index >> 7);
         while (self.slots[start + (int)h] != 0) { h = (h + 1) & (size - 1); }
         self.slots[start + (int)h] = o.len + 1;
     }
-    if (stays && !self.owning) { self.cells[at - 2].len = 1; }      // the older one lies here too
+    if (stays && !self.owning) { self.cells[at - 1].x = (double)(index | 1); }      // the older one lies here too
     self.cells[to + 2 * o.len] = key; self.cells[to + 2 * o.len + 1] = v; self.cells[to - 1].len = 2 * o.len + 2;
     return (Value){VObject, o.len + 1, to};
 }

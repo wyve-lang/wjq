@@ -402,14 +402,14 @@
     for (;;) {
         Int64 few = [Look element:self.bytes from:(UInteger)at count:(UInteger)self.inputEnd];
         if (few < 0) { break; }
-        if (n == 0) { [self.cells addObject:(Value){0, 0, 0}]; [self.cells addObject:(Value){0, 0, 0}]; }
+        if (n == 0) { [self.cells addObject:(Value){0, 0, 0}]; }
         [self.cells addObject:(Value){VNumber, few < 256 ? 1 : 0, (double)(few >> 8)}]; n += 1;
         at += (int)(few & 255) + 1;
-        if (self.bytes[at - 1] == ']') { self.inputAt = at; self.cells[was + 1] = (Value){n, n, 0}; return (Value){VArray, n, was + 2}; }
+        if (self.bytes[at - 1] == ']') { self.inputAt = at; self.cells[was] = (Value){n, n, 0}; return (Value){VArray, n, was + 1}; }
     }
     if (n > 0) {
-        for (int i = 0; i < n; i++) { [self find:self.cells[was + 2 + i]]; }
-        [self.cells removeObjectsInRange:MakeRange((UInteger)was, (UInteger)n + 2)]; self.inputAt = at;
+        for (int i = 0; i < n; i++) { [self find:self.cells[was + 1 + i]]; }
+        [self.cells removeObjectsInRange:MakeRange((UInteger)was, (UInteger)n + 1)]; self.inputAt = at;
     }
     return (Value){VNone, 0, 0};
 }
