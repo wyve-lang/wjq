@@ -1,0 +1,15 @@
+int main(void)
+{
+    UInteger n = 50000000;
+    for (int r = 0; r < 4; r++) { @autoreleasepool {
+        Date *a = [Date date]; MutableArray<Byte> *c = [MutableArray arrayWithLength:n]; for (UInteger i = 0; i < n; i += 4096) { c[i] = 0; }
+        Date *b = [Date date]; UInteger p = 2;
+        for (; p < 64; p++) { if (c[p] == 0) { for (UInteger j = p * p; j < n; j += p) { c[j] = 1; } } }
+        Date *d = [Date date]; for (; p < 1024; p++) { if (c[p] == 0) { for (UInteger j = p * p; j < n; j += p) { c[j] = 1; } } }
+        Date *e = [Date date]; for (; p * p < n; p++) { if (c[p] == 0) { for (UInteger j = p * p; j < n; j += p) { c[j] = 1; } } }
+        Date *f = [Date date]; Integer count = 0; Integer sum = 0; for (UInteger i = 2; i < n; i++) { if (c[i] == 0) { count += 1; sum += (Integer)i; } }
+        Date *g = [Date date];
+        Log(@"SIEVE round %d: touch %.1f, below 64 %.1f, below 1024 %.1f, the rest %.1f, count %.1f ms (%zd)", r, [b timeIntervalSinceDate:a] * 1000.0, [d timeIntervalSinceDate:b] * 1000.0, [e timeIntervalSinceDate:d] * 1000.0, [f timeIntervalSinceDate:e] * 1000.0, [g timeIntervalSinceDate:f] * 1000.0, count ^ sum);
+    } }
+    return 0;
+}
