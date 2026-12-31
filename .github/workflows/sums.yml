@@ -1,0 +1,14 @@
+name: sums
+on: { push: { branches: [sums] } }
+jobs:
+  x86:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: grep -m1 'model name' /proc/cpuinfo; clang -O3 x86.c t.c -o t && ./t
+  arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: clang --version | head -1; clang -O3 arm.c t.c -o t && ./t
