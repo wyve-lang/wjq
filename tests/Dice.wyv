@@ -1,0 +1,24 @@
+// What the random filters are made with
+
+@interface Dice : Object
+@property UInt64 state;
+- (int)below:(int)n;
+- (BOOL)oneIn:(int)n;
+- (String *)of:(String *)all;
+@end
+@implementation Dice
+- (int)below:(int)n
+{
+    // xorshift: the same numbers everywhere for the same seed
+    UInt64 x = self.state; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.state = x;
+    return (int)((x >> 11) % (UInt64)n);
+}
+- (BOOL)oneIn:(int)n { return [self below:n] == 0; }
+// One of what stands between the `~`
+- (String *)of:(String *)all
+{
+    Array<String *> *each = [all componentsSeparatedByString:@"~"]; return each[(UInteger)[self below:(int)each.count]];
+}
+@end
+
+typedef struct { String *options; String *filter; String *input; } Case;

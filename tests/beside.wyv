@@ -10,33 +10,17 @@
 //     ./beside ./wjq orders 1 100        whole numbers of many widths, sorted and grouped
 //     ./beside ./wjq doubles 1 100       how doubles are written
 //     ./beside ./wjq arrays 1 500        arrays, right and broken, from files, texts and arguments
+//     ./beside ./wjq steps 1 500         arithmetic in some steps over arrays of numbers and other things
+//     ./beside ./wjq loops 1 500         `foreach` and `reduce`, `join`, texts in JSON, and entries
+//     ./beside ./wjq gathers 1 500       arrays in arrays, errors and `limit` in the middle of one
+//     ./beside ./wjq rows 1 500          filters on a few keys over many lines, some of them odd, broken or long
+#import "Dice.wyv"
+#import "Steps.wyv"
+
 @interface C : CLibrary
 @symbol("system")
 + (int)run:(String *)command;
 @end
-
-@interface Dice : Object
-@property UInt64 state;
-- (int)below:(int)n;
-- (BOOL)oneIn:(int)n;
-- (String *)of:(String *)all;
-@end
-@implementation Dice
-- (int)below:(int)n
-{
-    // xorshift: the same numbers everywhere for the same seed
-    UInt64 x = self.state; x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.state = x;
-    return (int)((x >> 11) % (UInt64)n);
-}
-- (BOOL)oneIn:(int)n { return [self below:n] == 0; }
-// One of what stands between the `~`
-- (String *)of:(String *)all
-{
-    Array<String *> *each = [all componentsSeparatedByString:@"~"]; return each[(UInteger)[self below:(int)each.count]];
-}
-@end
-
-typedef struct { String *options; String *filter; String *input; } Case;
 
 // What `groups` goes through, each filter with each value
 static String *const groupValues[] = {
@@ -94,7 +78,9 @@ static String *const groupFilters[] = {
     if ([kind isEqualToString:@"orders"]) { return [self orders]; }
     if ([kind isEqualToString:@"doubles"]) { return [self doubles]; }
     if ([kind isEqualToString:@"arrays"]) { return [self arrays]; }
-    return [self turns];
+    if ([kind isEqualToString:@"turns"]) { return [self turns]; }
+    Steps *s = [Steps new]; s.dice = self.dice;
+    return [s make:kind];
 }
 - (String *)repeated:(String *)s times:(int)n
 {
@@ -319,7 +305,7 @@ static String *const groupFilters[] = {
 
 int main(void)
 {
-    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays SEED N"); return 2; }
+    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays|steps|loops|gathers|rows SEED N"); return 2; }
     String *kind = [ProcessInfo argumentAtIndex:2]; int n = [[ProcessInfo argumentAtIndex:4] intValue];
     Made *made = [Made new]; made.dice = [Dice new]; made.dice.state = (UInt64)[[ProcessInfo argumentAtIndex:3] intValue] * 7919 + 88172645463325252;
     String *folder = @"beside.tmp";
@@ -343,7 +329,11 @@ int main(void)
             [got addObject:r.value];
         }
         if ([got[1] isEqualToString:@"142\n"]) { late += 1; continue; }
-        if ([got[0] isEqualToString:got[2]] && [got[1] isEqualToString:got[3]]) { same += 1; if ([got[1] isEqualToString:@"0\n"]) { results += 1; } continue; }
+        // of these the errors have to be as many, too
+        BOOL counts = [@[@"steps", @"loops", @"rows"] containsObject:kind];
+        Array<String *> *said = [got[5] componentsSeparatedByString:@"\n"]; Array<String *> *also = [got[6] componentsSeparatedByString:@"\n"];
+        BOOL asMany = !counts || said.count == also.count;
+        if (asMany && [got[0] isEqualToString:got[2]] && [got[1] isEqualToString:got[3]]) { same += 1; if ([got[1] isEqualToString:@"0\n"]) { results += 1; } continue; }
         wrong += 1; if (wrong > 5) { continue; }
         Log(@"%d: %@", i, got[4]);
         Log(@"  jq  %@  %@%@", [got[1] stringByTrimmingWhitespace], [got[0] substringToIndex:MIN(got[0].length, 300)], [got[5] substringToIndex:MIN(got[5].length, 200)]);
