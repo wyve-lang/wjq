@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {repository: yetone/ichor, path: ichor, ref: d70ea71b319ab5192fd77b053b34fd8bfab73aed}
       - uses: actions/checkout@v4
-        with: {repository: wyve-lang/wyve, path: wyve-src, ref: 73217762822dd8b492b0e7f57af63062776441eb}
+        with: {repository: wyve-lang/wyve, path: wyve-src, ref: 6e7b6dfe52f1eb1e74164a00cfd6c8364e1538bc}
       - name: Compilers, as released
         run: |
           grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
