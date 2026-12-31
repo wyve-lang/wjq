@@ -24,7 +24,9 @@ typedef struct { BOOL plain; BOOL up; BOOL down; BOOL whole; double low; double 
 + (Marks)change:(Marks)m in:(const Byte *)b from:(UInteger)i count:(UInteger)n;
 @bounds(b: n)
 + (UInt64)marks:(const Byte *)b from:(UInteger)i count:(UInteger)n;
-// Where the first one is that is no ASCII
+// Where the first one is that is written another way, or a `\\`. And the first one that is no ASCII
+@bounds(b: n) @scan(require)
++ (UInteger)odd:(const Byte *)b count:(UInteger)n;
 @bounds(b: n) @scan(require)
 + (UInteger)high:(const Byte *)b count:(UInteger)n;
 // How long the letter at `i` is, or, if it is none, minus how many bytes stand for one that is not there; 0 if that depends on what comes
@@ -47,8 +49,13 @@ typedef struct { BOOL plain; BOOL up; BOOL down; BOOL whole; double low; double 
 // Over all that is in an object, from behind its `{`: where its `}` is, or more than `n`. `keys` are the wanted ones, each with its place from
 // bit 32 on and its length. In `spans` comes where the value of each is, from bit 32 on, and where it ends, and in bit 63 whether it is
 // a text without escapes, in bit 62 whether it is digits only. What is not there stays as it was.
-@bounds(b: n, keys: many, spans: many)
-+ (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many;
+// `held` gets where each key begins, from bit 32 on, and its length, from its second place on, 1 where one more level begins and 2 where it ends. The first says how many places
+// that takes, or 0 if something does not stand as jq writes it. `plain:` looks at what is not seen on the way.
+@bounds(b: n, keys: many, spans: many, held: places)
++ (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many held:(UInt64 *)held places:(UInteger)places;
+// Does what `members:` found from `i` to behind `i + k` stand as jq writes it? Then it is copied, too.
+@bounds(b: n, held: places, to: room)
++ (BOOL)plain:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n held:(const UInt64 *)held places:(UInteger)places to:(Byte *)to at:(UInteger)at room:(UInteger)room;
 + (UInteger)bitOf:(UInteger)size first:(Byte)c;
 @bounds(b: n)
 + (UInteger)next:(const Byte *)b from:(UInteger)i count:(UInteger)n deep:(int)deep;
@@ -157,6 +164,11 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 {
     if (i <= n && n - i >= 64) { return [Look marks:b + i count:64]; }
     UInteger left = n - i; return [Look marks:b + i count:left] | (UInt64)1 << left;
+}
++ (UInteger)odd:(const Byte *)b count:(UInteger)n
+{
+    for (UInteger i = 0; i < n; i++) { if (b[i] < 32 || b[i] > 126 || b[i] == '\\') { return i; } }
+    return n;
 }
 + (UInteger)high:(const Byte *)b count:(UInteger)n
 {
@@ -397,18 +409,18 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 // another one only after it is read, so that is left to `read:`.
 // All of it is one loop, as a call for each value would cost more than most values do. Bit 0 of `kinds` says whether what was opened last is
 // an object, bit 1 the one around it, and so on.
-+ (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many
++ (UInteger)members:(const Byte *)b from:(UInteger)i count:(UInteger)n mask:(UInt64)mask keys:(const UInt64 *)keys spans:(UInt64 *)spans many:(UInteger)many held:(UInt64 *)held places:(UInteger)places
 {
     // places are below 2^31 here, and once that is said no step has to be looked at for running over
     if (n > 2147483647 || n < 8 || i > n) { return n; }
     const UInteger last = n - 4;
     UInt64 there = [Look marks:b from:i count:n]; UInteger base = i;
-    UInt64 kinds = 1, marks = 0; UInteger bad = n + 1, hit = many, start = 0; int level = 0; BOOL key = YES;
+    UInt64 kinds = 1, marks = 0; UInteger bad = n + 1, hit = many, start = 0; int level = 0; BOOL key = YES; UInteger known = 1;               // once something is not as jq writes it, `known` is far above `places`
     for (;;) {
         if (key) {
             // what is most likely is asked first, here and below
             Byte q = i < n ? b[i] : (Byte)0;
-            if (q != '"') { i = [Look blank:b from:i count:n]; if (i >= n || b[i] != '"') { return bad; } }
+            if (q != '"') { known = 1000000; i = [Look blank:b from:i count:n]; if (i >= n || b[i] != '"') { return bad; } }
             UInteger quote = i; i += 1;
             {
                 // the marks of 64 letters are found together, and those behind `i` are looked up there
@@ -426,6 +438,7 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
                 if (level == 0) { return bad; }
                 i = [Look string:b from:i count:n]; if (i > n) { return bad; }
             } else {
+                if (known < places) { held[known] = (UInt64)(quote + 1) << 32 | (UInt64)(i - quote - 1); known += 1; }
                 if (level == 0 && (mask >> [Look bitOf:i - quote - 1 first:b[quote + 1]] & 1) != 0) {
                     UInteger size = i - quote - 1; hit = many;
                     for (UInteger k = 0; k < many && hit == many; k++) {
@@ -435,11 +448,11 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
                 i += 1;
             }
             Byte m = i < n ? b[i] : (Byte)0;
-            if (m != ':') { i = [Look blank:b from:i count:n]; if (i >= n || b[i] != ':') { return bad; } }
+            if (m != ':') { known = 1000000; i = [Look blank:b from:i count:n]; if (i >= n || b[i] != ':') { return bad; } }
             i += 1;
         }
         Byte c = i < n ? b[i] : (Byte)0;
-        if (c <= 32) { i = [Look blank:b from:i count:n]; if (i >= n) { return bad; } c = b[i]; }
+        if (c <= 32) { known = 1000000; i = [Look blank:b from:i count:n]; if (i >= n) { return bad; } c = b[i]; }
         if (level == 0) { start = i; marks = 0; }
         if (c == '"') {
             i += 1;
@@ -455,31 +468,64 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
                 }
             }
             if (i >= n) { return bad; }
-            if (b[i] == '"') { i += 1; marks = 2; } else { i = [Look string:b from:i count:n]; if (i > n) { return bad; } }
+            if (b[i] == '"') { i += 1; marks = 2; } else { known = 1000000; i = [Look string:b from:i count:n]; if (i > n) { return bad; } }
         } else if (c == '{' || c == '[') {
             if (level >= 60) { return bad; }
-            i += 1; if (i < n && b[i] <= 32) { i = [Look blank:b from:i count:n]; }
+            i += 1; if (i < n && b[i] <= 32) { known = 1000000; i = [Look blank:b from:i count:n]; }
             if (i >= n) { return bad; }
             if (b[i] == (c == '{' ? '}' : ']')) { i += 1; }
-            else { level += 1; kinds = kinds << 1; if (c == '{') { kinds |= 1; } key = c == '{'; continue; }
+            else { level += 1; if (known < places) { held[known] = 1; known += 1; } kinds = kinds << 1; if (c == '{') { kinds |= 1; } key = c == '{'; continue; }
         } else if (c >= '0' && c <= '9') {
             UInteger first = i; i += 1;
             while (i < n && b[i] >= '0' && b[i] <= '9') { i += 1; }
             if (i >= n) { return bad; }
-            if (b[i] == '.' || b[i] == 'e' || b[i] == 'E') { i = [Look number:b from:first count:n]; if (i > n) { return bad; } } else { marks = 1; }
-        } else { i = [Look value:b from:i count:n deep:1]; if (i > n) { return bad; } }
+            UInteger whole = i - first;
+            if (whole > 15 || (b[first] == '0' && whole > 1)) { known = 1000000; }
+            Byte dot = b[i]; if (dot == '.' || dot == 'e' || dot == 'E') {
+                // a few digits behind a point stay as they are, too
+                UInteger from = i + 1, to = from; if (dot == '.') { while (to < n && b[to] >= '0' && b[to] <= '9') { to += 1; } }
+                if (to > from && to < n && b[to] != 'e' && b[to] != 'E') {
+                    if (whole + (to - from) > 15 || (to - from > 6 && b[first] == '0')) { known = 1000000; }
+                    i = to;
+                } else { known = 1000000; i = [Look number:b from:first count:n]; if (i > n) { return bad; } }
+            } else { marks = 1; }
+        } else if (c == 't' && i + 4 <= n && b[i + 1] == 'r' && b[i + 2] == 'u' && b[i + 3] == 'e') { i += 4; }
+        else if (c == 'f' && i + 5 <= n && b[i + 1] == 'a' && b[i + 2] == 'l' && b[i + 3] == 's' && b[i + 4] == 'e') { i += 5; }
+        else { if (c != 'n') { known = 1000000; } i = [Look value:b from:i count:n deep:1]; if (i > n) { return bad; } }
         // what follows it: more, or the end of one or some of those it is in
         for (;;) {
             if (level == 0 && hit < many) { spans[hit] = marks << 62 | (UInt64)start << 32 | (UInt64)i; hit = many; }
             Byte d = i < n ? b[i] : (Byte)0;
-            if (d <= 32) { i = [Look blank:b from:i count:n]; if (i >= n) { return bad; } d = b[i]; }
+            if (d <= 32) { known = 1000000; i = [Look blank:b from:i count:n]; if (i >= n) { return bad; } d = b[i]; }
             if (d == ',') { i += 1; key = (kinds & 1) != 0; break; }
             if (d != ((kinds & 1) != 0 ? '}' : ']')) { return bad; }
-            if (level == 0) { return i; }
-            i += 1; level -= 1; kinds >>= 1; marks = 0;
+            if (level == 0) { if (places > 0) { held[0] = known < places ? (UInt64)known : 0; } return i; }
+            i += 1; level -= 1; if (known < places) { held[known] = 2; known += 1; } kinds >>= 1; marks = 0;
         }
     }
     return bad;
+}
++ (BOOL)plain:(const Byte *)b from:(UInteger)i many:(UInteger)k count:(UInteger)n held:(const UInt64 *)held places:(UInteger)places to:(Byte *)to at:(UInteger)at room:(UInteger)room
+{
+    if (places == 0 || places > 64 || held[0] == 0 || at > room || k > room - at || i > n || k > n - i) { return NO; }
+    // A key that comes twice in an object is written once: those with the same number are most likely the same. Each object has a number, too.
+    UInteger many = (UInteger)held[0]; UInt64 seen[4] = {0}, keys[64] = {0}, within = 0, objects = 0;
+    if (many > places) { return NO; }
+    for (UInteger j = 1; j < many; j++) {
+        UInt64 one = held[j];
+        if (one == 1) { objects += 1; if (within >> 56 != 0) { return NO; } within = within << 8 | objects; continue; }
+        if (one == 2) { within >>= 8; continue; }
+        UInteger from = (UInteger)(one >> 32), till = from + (UInteger)(one & 0xFFFFFFFF); UInt64 number = (one & 0xFFFFFFFF) << 8 | (within & 255);
+        if (till > n) { return NO; }
+        for (UInteger x = from; x < till; x++) { number = (number << 9 | number >> 55) ^ (UInt64)b[x]; }
+        UInt64 mixed = ((number ^ number >> 32) & 0xFFFFFFFF) * 0x9E3779B1 >> 24;
+        UInteger part = (UInteger)(mixed >> 6 & 3); UInt64 bit = (UInt64)1 << (mixed & 63);
+        if ((seen[part] & bit) != 0) { for (UInteger x = 1; x < j; x++) { if (keys[x] == number) { return NO; } } }
+        seen[part] |= bit; keys[j] = number;
+    }
+    if ([Look odd:b + i count:k] < k) { return NO; }
+    [Look copy:b from:i many:k count:n to:to at:at room:room];
+    return YES;
 }
 // Behind the `,` that comes next, or where it is not
 + (UInteger)comma:(const Byte *)b from:(UInteger)i count:(UInteger)n
@@ -536,11 +582,12 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 {
     UInteger used = 0, over = 0; int last = -1, behind = 0;
     if (wanted == 0 || wanted > many || four < 4 || room < 80) { return i; }
+    UInt64 held[64] = {0}; const UInteger places = ask.give == -1 ? 64 : 0;
     while (i < n) {
         if (b[i] == '\n' || b[i] == ' ') { i += 1; continue; }
         if (b[i] != '{' || used > room - 80) { break; }
         for (UInteger k = 0; k < wanted; k++) { spans[k] = 0; }
-        UInteger end = [Look members:b from:i + 1 count:n mask:mask keys:keys spans:spans many:many];
+        UInteger end = [Look members:b from:i + 1 count:n mask:mask keys:keys spans:spans many:many held:held places:places];
         if (end >= n) { break; }
         over = end + 1;
         if (ask.test >= 0 && (UInteger)ask.test < many) {
@@ -558,8 +605,11 @@ static const Byte exactLetters[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
         if (ask.give == -1) {
             // the object as it came
             UInteger k = over - i;
-            if (k > room - 80 || used > room - 80 - k || [Look exact:b from:i count:over deep:0] != over) { break; }
-            [Look copy:b from:i many:k count:n to:to at:used room:room];
+            if (k > room - 80 || used > room - 80 - k) { break; }
+            if (![Look plain:b from:i many:k count:n held:held places:places to:to at:used room:room]) {
+                if ([Look exact:b from:i count:over deep:0] != over) { break; }
+                [Look copy:b from:i many:k count:n to:to at:used room:room];
+            }
             used += k; last = VObject;
         } else if (ask.give == -3) {
             // an object of some of them
