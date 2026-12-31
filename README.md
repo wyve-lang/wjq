@@ -25,60 +25,63 @@ On Linux, `--static` puts the C library into the program. It starts sooner then,
 
 ## How fast it is
 
-CPU time in milliseconds, less is better, for the 38 filters that the authors of jaq, zq and Blood published for their own programs. On average wjq takes 0.70 of the time of [kjq](https://github.com/kovalang-org/kjq) 0.2.3, an eighth of [jaq](https://github.com/01mf02/jaq) 3.3.0 and a fifteenth of [jq](https://github.com/jqlang/jq) 1.8.2.
+CPU time in milliseconds, less is better, for the 38 filters that the authors of jaq, zq and Blood published for their own programs. On average wjq takes 0.67 of the time of [kjq](https://github.com/kovalang-org/kjq), 0.36 of that of Blood's [bjq](https://github.com/anomalyco/blood/tree/HEAD/apps/bjq), and a 17th of that of [jq](https://github.com/jqlang/jq).
 
-| Filter | wjq | kjq | jaq | jq | gojq | memory, wjq / kjq |
-|---|--:|--:|--:|--:|--:|--:|
-| `empty` | **542** | 605 | 1,731 | 1,175 | 1,491 | 11 / 11 |
-| `bf-fib` | **60.2** | 77.3 | 494 | 1,026 | 455 | 12 / 11 |
-| `defs` | 26.0 | 28.5 | 45.4 | **14.6** | 1,017 | 49 / 30 |
-| `upto` | 3.0 | **2.9** | 8.7 | 494 | 189 | 11 / 11 |
-| `reduce-update` | **4.3** | 5.7 | 13.4 | 932 | 1,890 | 11 / 11 |
-| `reverse` | 5.6 | **5.5** | 43.8 | 586 | 424 | 22 / 18 |
-| `sort` | **12.8** | 25.2 | 121 | 622 | 634 | 22 / 46 |
-| `group-by` | 41.3 | **40.7** | 324 | 2,374 | 1,354 | 69 / 55 |
-| `min-max` | 11.2 | **10.2** | 179 | 287 | 347 | 22 / 18 |
-| `add` | **67.5** | 101 | 467 | 675 | 802 | 88 / 97 |
-| `kv` | **33.1** | 38.3 | 119 | 168 | 190 | 33 / 32 |
-| `kv-update` | **36.9** | 49.9 | 143 | 491 | 372 | 37 / 33 |
-| `kv-entries` | **72.9** | 82.5 | 562 | 1,052 | 842 | 65 / 69 |
-| `ex-implode` | **94.9** | 116 | 683 | 1,050 | 531 | 45 / 67 |
-| `reduce` | **88.0** | 161 | 724 | 840 | 41,676† | 39 / 78 |
-| `try-catch` | **42.9** | 58.5 | 281 | 297 | 409 | 22 / 37 |
-| `repeat` | **64.1** | 74.7 | 213 | 731 | 493 | 22 / 37 |
-| `from` | **81.2** | 85.5 | 353 | 799 | 521 | 22 / 37 |
-| `last` | **3.0** | 14.7 | 34.3 | 158 | 116 | 11 / 11 |
-| `pyramid` | **76.6** | 367 | 340 | 355 | 705 | 72 / 570 |
-| `tree-contains` | **96.3** | 112 | 108 | 895 | 188 | 11 / 11 |
-| `tree-flatten` | **3.7** | 4.0 | 722 | 339 | 25.5 | 11 / 11 |
-| `tree-update` | **41.6** | 155 | 421 | 1,038 | 1,151 | 23 / 36 |
-| `tree-paths` | **48.2** | 86.2 | 147 | 313 | 626 | 84 / 89 |
-| `to-fromjson` | **7.9** | 9.0 | 68.7 | 419 | 75.9 | 16 / 17 |
-| `ack` | **73.7** | 100 | 541 | 536 | 401 | 11 / 11 |
-| `range-prop` | **48.7** | 63.8 | 369 | 272 | 180 | 11 / 11 |
-| `cumsum` | **42.3** | 63.4 | 270 | 338 | 509 | 22 / 38 |
-| `cumsum-xy` | **81.8** | 103 | 406 | 477 | 756 | 39 / 72 |
-| `str-slice` | **3.2** | 15.8 | 162 | 621 | 158 | 11 / 11 |
-| `zq-tiny` | **108** | 125 | 347 | 234 | 302 | 11 / 11 |
-| `zq-id` | **81.9** | 103 | 3,201 | 1,726 | 7,623 | 11 / 11 |
-| `zq-complex` | 626 | **620** | 13,642 | 4,671 | 11,037† | 11 / 11 |
-| `zq-select` | **81.7** | 109 | 2,576 | 1,929 | 5,460 | 11 / 11 |
-| `zq-select-wide` | **116** | **116** | 1,364 | 2,022 | 3,081† | 11 / 11 |
-| `events-levels` | **14.9** | 19.5 | 430 | 266 | 1,056 | 12 / 12 |
-| `events-select` | **18.0** | 22.7 | 458 | 322 | 804 | 12 / 12 |
-| `events-array` | **21.2** | 26.9 | 351 | 389 | 649 | 33 / 21 |
-| mean | 36.4 | 51.2 | 298 | 552 | 649 | |
+| Filter | wjq | bjq | kjq | jaq | jq | gojq | memory, wjq / bjq / kjq |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| `empty` | **493** | 634 | 549 | 1,297 | 975 | 1,283 | 11 / 11 / 11 |
+| `bf-fib` | **45.8** | 210 | 57.0 | 379 | 765 | 327 | 12 / 11 / 11 |
+| `defs` | **19.6** | 29.6 | 21.2 | 40.4 | fails | 798 | 49 / 40 / 30 |
+| `upto` | **1.9** | 3.6 | 2.3 | 6.7 | 330 | 119 | 11 / 11 / 11 |
+| `reduce-update` | **3.6** | 7.8 | 4.2 | 10.3 | 779 | 1,517 | 11 / 11 / 11 |
+| `reverse` | **4.5** | 60.4 | 5.1 | 35.9 | 417 | 313 | 22 / 87 / 18 |
+| `sort` | **13.0** | 150 | 21.5 | 94.0 | 429 | 458 | 22 / 112 / 46 |
+| `group-by` | **31.4** | 235 | 33.7 | 244 | 1,723 | 1,030 | 69 / 206 / 55 |
+| `min-max` | **6.9** | 107 | 11.7 | 142 | 191 | 283 | 22 / 87 / 18 |
+| `add` | **57.8** | 131 | 84.1 | 370 | 488 | 627 | 88 / 108 / 97 |
+| `kv` | **26.0** | 28.0 | 29.7 | 94.9 | 120 | 131 | 32 / 21 / 32 |
+| `kv-update` | **28.6** | 42.5 | 40.0 | 105 | 357 | 254 | 37 / 34 / 33 |
+| `kv-entries` | 57.1 | **40.5** | 64.0 | 420 | 737 | 645 | 65 / 35 / 69 |
+| `ex-implode` | **59.7** | 68.1 | 86.3 | 537 | 759 | 419 | 45 / 109 / 67 |
+| `reduce` | **71.8** | 392 | 121 | 568 | 614 | fails | 41 / 108 / 78 |
+| `try-catch` | **25.9** | 114 | 44.5 | 218 | 209 | 324 | 22 / 11 / 37 |
+| `repeat` | 34.4 | **1.7** | 55.5 | 168 | 527 | 387 | 22 / 11 / 37 |
+| `from` | **46.1** | fails | 63.9 | 269 | 574 | 419 | 22 / 11 / 37 |
+| `last` | 2.4 | **1.6** | 11.1 | 25.8 | 113 | 82.7 | 11 / 11 / 11 |
+| `pyramid` | **49.4** | 200 | 305 | 268 | 258 | 608 | 72 / 188 / 569 |
+| `tree-contains` | **76.6** | 5,452 | 84.5 | 92.0 | 686 | 140 | 11 / 3413 / 11 |
+| `tree-flatten` | **3.6** | 74.3 | 4.0 | 531 | 252 | 19.7 | 11 / 69 / 11 |
+| `tree-update` | **28.0** | 472 | 117 | 326 | 758 | 838 | 12 / 465 / 36 |
+| `tree-paths` | **41.5** | 144 | 79.2 | 112 | 227 | 466 | 84 / 58 / 89 |
+| `to-fromjson` | **6.5** | 9.2 | 6.9 | 53.1 | 324 | 56.2 | 16 / 11 / 17 |
+| `ack` | **51.4** | 250 | 67.3 | 432 | 397 | 300 | 11 / 11 / 11 |
+| `range-prop` | **38.0** | 88.7 | 48.8 | 286 | 200 | 133 | 11 / 11 / 11 |
+| `cumsum` | **31.7** | 201 | 45.5 | 206 | 241 | 385 | 22 / 11 / 37 |
+| `cumsum-xy` | **63.1** | 286 | 76.8 | 318 | 344 | 586 | 39 / 11 / 72 |
+| `str-slice` | **2.5** | 6.7 | 11.5 | 125 | 483 | 71.5 | 11 / 11 / 11 |
+| `zq-tiny` | **99.7** | 123 | 112 | 257 | 188 | 251 | 11 / 11 / 11 |
+| `zq-id` | **75.4** | 92.4 | 85.2 | 2,092 | 1,295 | 4,884 | 11 / 11 / 11 |
+| `zq-complex` | 415 | **175** | 467 | 7,940 | 3,406 | fails | 11 / 11 / 11 |
+| `zq-select` | **73.6** | 91.7 | 89.5 | 1,588 | 1,473 | 3,524 | 11 / 11 / 11 |
+| `zq-select-wide` | **87.5** | 110 | 105 | 919 | 1,593 | fails | 11 / 11 / 11 |
+| `events-levels` | **13.7** | 21.6 | 15.4 | 270 | 206 | 657 | 11 / 20 / 11 |
+| `events-select` | **15.9** | 22.7 | 17.3 | 279 | 250 | 504 | 12 / 20 / 12 |
+| `events-array` | **20.3** | 21.5 | 22.0 | 246 | 296 | 486 | 33 / 20 / 21 |
+| mean of 33 | **23.4** | 64.6 | 35.0 | 189 | 400 | 363 | |
 
-Memory is the most a run takes, in MB. † not the output that belongs to the list, or stopped after 40 seconds of processor time, on at least one machine.
+Memory is the most a run takes, in MB. *Fails* is another output than the one that belongs to the list, an end with an error, or more than 40 seconds of processor time, on at least one machine. jq gives up `defs` after some 10,000 of its 100,000 definitions.
 
-**Where it loses.** Against kjq, `upto` is 3 % slower. `reverse`, `group-by`, `min-max`, `from`, `tree-flatten`, `zq-complex` and `zq-select-wide` are about even: on some machines wjq is ahead and on others kjq. It won 33 to 37 of the 38, by machine. `defs` is faster in jq itself. `bf-fib`, `defs`, `reverse`, `group-by`, `min-max`, `kv`, `kv-update` and `events-array` take more memory than in kjq. And building wjq takes 13 to 19 seconds on these machines; kjq says 0.2 seconds of itself, on a faster one.
+**Where it loses.** bjq is faster in `repeat` (20 times), `zq-complex` (2.4 times, [#4](https://github.com/wyve-lang/wjq/issues/4)), `last` and `kv-entries` (1.4 to 1.5 times). kjq was up to 3 % faster in `empty`, `defs` or `zq-tiny` on the two machines by Intel.
 
 **How it was measured,** on 31 December 2026:
 
-- Five of GitHub's machines with x86-64 Linux (AMD EPYC 7763 and 9V74, Intel Xeon 6973P-C and 8573C), which are shared. Each number is the median over the five, and on each the median of 15 rounds for wjq and kjq, and of 3 for the others.
-- It is the time of the processor, in the program and in the system for it. In each round the programs run in another order, and the first run of each does not count. `empty` is 512 starts and `zq-tiny` 100.
-- Each output is held against the sum that belongs to the list. The averages are geometric means.
-- wjq was built by `wyvec exe wjq.wyv --static`, the others are the binaries of their releases. bjq, the one by Blood's authors, was not measured.
+- wjq was built by a `wyvec` in development ([wyve#794](https://github.com/wyve-lang/wyve/pull/794)), which starts a static program sooner than 0.8.0 does. That matters where a run is short: `empty`, `zq-tiny` and those of a few milliseconds.
+- Five of GitHub's machines with x86-64 Linux, which are shared. Each number is the median over the five, and on each the median of 5 rounds.
+- It is the time of the processor, in the program and in the system for it. In each round the programs run in another order. `empty` is 512 starts and `zq-tiny` 100.
+- Each output is held against the sum that belongs to the list. The averages are geometric means of the filters that all six get through.
+- wjq was built by `wyvec exe wjq.wyv --static`, bjq from the sources of Blood 0.0.28 with `--release --lto=thin`. The others are the binaries of their releases: kjq 0.2.3, jaq 3.3.0, jq 1.8.2, gojq 0.12.21.
+
+Building all of it from its source, on the 4 processors of such a machine: gojq 7 s, wjq 15 s, jq 18 s, bjq 26 s (without `--lto=thin`), jaq 43 s.
 
 `tests/race38.sh` does it again.
 

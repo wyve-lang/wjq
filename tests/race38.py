@@ -16,7 +16,7 @@ def once(p,args,inp,want):
     except BrokenPipeError: pass
     h=hashlib.sha256()
     while b:=q.stdout.read(1<<20): h.update(b)
-    _,s,u=os.wait4(q.pid,0); q.returncode=s; return (u.ru_utime+u.ru_stime)*1e3,h.hexdigest()==want,u.ru_maxrss/(1e6 if sys.platform=="darwin" else 1e3)
+    _,s,u=os.wait4(q.pid,0); q.returncode=s; return (u.ru_utime+u.ru_stime)*1e3,s==0 and h.hexdigest()==want,u.ru_maxrss/(1e6 if sys.platform=="darwin" else 1e3)
 print(f"{'':16}"+"".join(f"{k:>10}" for k in P)+"   memory MB",flush=True); G={k:[] for k in P}; bad={k:0 for k in P}; wins={k:0 for k in P}
 for n,args,inp,want in C:
     if only and n not in only: continue
