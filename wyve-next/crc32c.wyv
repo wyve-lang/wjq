@@ -1,0 +1,7 @@
+int main(void)
+{
+    UInteger n = 100000000; MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
+    for (UInteger i = 0; i < n; i += 4096) { b[i] = (Byte)((i * 19 + 7) & 255); }
+    Data d = [Data dataWithBytes:b length:n]; Log(@"%u", [d CRC32C]);
+    return 0;
+}
