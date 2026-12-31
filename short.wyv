@@ -1,0 +1,32 @@
+@interface C
+@bounds(c: n)
++ (Integer)places:(const Byte *)c count:(UInteger)n;
+@bounds(c: n)
++ (UInteger)plain:(const Byte *)c count:(UInteger)n;
+@bounds(v: n)
++ (Integer)ints:(const int *)v count:(UInteger)n;
+@end
+@implementation C
++ (Integer)places:(const Byte *)c count:(UInteger)n { Integer k = 0; for (UInteger i = 0; i < n; i++) { if (c[i] == 0) { k += (Integer)i; } } return k; }
++ (UInteger)plain:(const Byte *)c count:(UInteger)n { UInteger k = 0; for (UInteger i = 0; i < n; i++) { if (c[i] == 0) { k += i; } } return k; }
++ (Integer)ints:(const int *)v count:(UInteger)n { Integer k = 0; for (UInteger i = 0; i < n; i++) { if (v[i] > 100) { k += (Integer)i; } } return k; }
+@end
+int main(void)
+{
+    UInteger all = 100000; MutableArray<Byte> *b = [MutableArray arrayWithLength:all]; MutableArray<int> *v = [MutableArray arrayWithLength:all]; Int64 st = 3;
+    for (UInteger i = 0; i < all; i++) { st = (st * 1103515245 + 12345) & 2147483647; b[i] = (Byte)((st >> 8) % 3); v[i] = (int)((st >> 8) % 300); }
+    UInteger sizes[7] = {3, 8, 20, 50, 200, 2000, 100000}; Integer x = 0;
+    for (int q = 0; q < 7; q++) {
+        UInteger n = sizes[q]; UInteger rounds = 20000000 / (n + 10); double t[3] = {1e9, 1e9, 1e9};
+        for (int r = 0; r < 7; r++) {
+            for (int k = 0; k < 3; k++) {
+                Date *a = [Date date];
+                for (UInteger j = 0; j < rounds; j++) { UInteger m = n - (j & 1); if (k == 0) { x += [C places:b count:m]; } if (k == 1) { x += (Integer)([C plain:b count:m] & 1048575); } if (k == 2) { x += [C ints:v count:m]; } }
+                Date *e = [Date date]; t[k] = MIN(t[k], [e timeIntervalSinceDate:a]);
+            }
+        }
+        double f = 1e9 / (double)rounds; Log(@"%zu elements, ns each call: bytes %.1f, plain %.1f, ints %.1f", n, t[0] * f, t[1] * f, t[2] * f);
+    }
+    Log(@"%zd", x);
+    return 0;
+}

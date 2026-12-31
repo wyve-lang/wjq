@@ -1,0 +1,19 @@
+name: look-index
+on: { push: { branches: [look-index] } }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: wyve-lang/wyve, path: before, ref: d8e776ba062c845744413ce23dae5c6d5b3ec719 }
+      - uses: actions/checkout@v4
+        with: { repository: wyve-lang/wyve, path: after, ref: 03abc08630497fdc46f0ff6a8633cd8490c5c5ce }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download v0.8.1 -R wyve-lang/wyve -p '*linux-x86_64*'; tar xf *.xz; W=$PWD/$(find . -name wyvec -type f | head -1)
+          grep -m1 'model name' /proc/cpuinfo
+          for v in before after; do (cd $v; mkdir -p build; $W run selfhost/scripts/build.wyv --release -- $W build/wyvec); done
+          for v in before after; do for p in short cnt; do $v/build/wyvec exe $p.wyv -o $p-$v; WYVE_CPU=x86-64-v3 $v/build/wyvec exe $p.wyv -o $p-$v-v3; done; done
+          for r in 1 2; do for v in before before-v3 after after-v3; do echo "== $r $v"; ./short-$v; ./cnt-$v; done; done
