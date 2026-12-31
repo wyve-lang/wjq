@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: wyve-lang/wyve, path: old, ref: 304f10972e5d0341714e7e7560a550063124adb4 }
       - uses: actions/checkout@v4
-        with: { repository: wyve-lang/wyve, path: new, ref: 511a65dd3791295b72b5f6826c14dea3e668d102 }
+        with: { repository: wyve-lang/wyve, path: new, ref: 54564ef0b0320769c54715a0ab0e1bd6d18585ec }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release download v0.8.1 -R wyve-lang/wyve -p '*linux-x86_64*'; tar xf *.xz; W=$PWD/$(find . -name wyvec -type f | head -1)
