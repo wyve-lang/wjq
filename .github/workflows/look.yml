@@ -9,12 +9,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: {repository: wyve-lang/wyve, path: wyve-src, ref: 33706f485be843cb73c90bf9ee710a63d189f912, fetch-depth: 0}
+        with: {repository: wyve-lang/wyve, path: wyve-src, ref: 1cd58017e5636c39a15338af97930706b04ce924, fetch-depth: 0}
       - run: |
           grep -m1 'model name' /proc/cpuinfo
           curl -sSfL --retry 3 -o w.tar.xz https://github.com/wyve-lang/wyve/releases/download/v0.8.0/wyvec-linux-x86_64.tar.xz
           echo "cb2ebe7a0b91e0c7c6e06aa19bfff603008b658a2431de58df7a1eb41a97a588  w.tar.xz" | sha256sum -c --quiet; tar xf w.tar.xz
-          W="$PWD/wyvec-linux-x86_64/wyvec"; mkdir -p s; git -C wyve-src archive v0.8.0 rattle/wyve/src/sources | tar x -C s --one-top-level=old; git -C wyve-src archive 1c785be285107c7b1772ccf923c7ce3d83e8ec24 rattle/wyve/src/sources | tar x -C s --one-top-level=wide; git -C wyve-src archive 33706f485be843cb73c90bf9ee710a63d189f912 rattle/wyve/src/sources | tar x -C s --one-top-level=parts
-          for v in old wide parts; do WYVE_CACHE=$PWD/c-$v WYVE_SOURCES=$PWD/s/$v/rattle/wyve/src/sources "$W" exe sorts.wyv -o sorts-$v; done
-          for v in old wide parts; do ./sorts-$v > $v.txt; done
-          paste -d'|' old.txt <(cut -c17-50 wide.txt) <(cut -c17-50 parts.txt) | sed 's/^/LOOK /'
+          (cd wyve-src && mkdir -p build && ../wyvec-linux-x86_64/wyvec run selfhost/scripts/build.wyv --release -- ../wyvec-linux-x86_64/wyvec build/wyvec)
+          sudo apt-get install -y -q linux-perf >/dev/null 2>&1 || true
+          python3 look.py "$PWD/wyve-src/build/wyvec"
