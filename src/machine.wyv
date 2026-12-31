@@ -89,6 +89,8 @@
 @property int cellsKept;                     // where the filter's own values end: what comes after goes when an input is done with
 @property int slotsKept;
 @property int bytesKept;
+@property int typesAt;                       // one more than where the names of the types are, once `type` is in the filter
+@property BOOL backward;                     // the array that is collected next is wanted from its end to its start
 @property BOOL mayTurn;                      // a function gets an array that nothing else has seen
 @property BOOL bareKeys;                     // and its keys are not in arrays of their own
 @property BOOL owning;                       // a pair is added to an object that nobody else has
@@ -121,6 +123,7 @@
 @interface Machine (Values)
 - (Value)fail:(String *)message;
 - (Value)text:(String *)s;
+- (Value)nameOfType:(int)kind;
 + (int)place:(Value)v;
 + (Value)zero;
 - (Value)number:(double)x;
@@ -255,7 +258,7 @@
 - (Value)settle:(Value)v from:(int)from after:(Value)old;
 + (int)compare:(int)op of:(Value)a and:(Value)b;
 + (Value)quick:(Node)d left:(Node)l right:(Node)r of:(Value)v;
-- (Value)row:(int)f of:(int)n from:(Value)start by:(double)by first:(int)first step:(int)step env:(int)env;
+- (Value)row:(int)f of:(int)n from:(Value)start by:(double)by first:(int)first step:(int)step env:(int)env back:(BOOL)back;
 - (int)then:(Then)t;
 - (int)push:(Env)e;
 - (int)up:(int)env by:(int)n;

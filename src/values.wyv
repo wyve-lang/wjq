@@ -7,6 +7,19 @@
 
 @implementation Machine (Values)
 - (Value)fail:(String *)message { if (self.state == 0) { self.state = 1; self.wrong = [self text:message]; } return (Value){VNull, 0, 0}; }
+/// The name of a type, which is there since the filter was read
+- (Value)nameOfType:(int)kind
+{
+    int at = self.typesAt - 1;
+    switch (kind) {
+        case VNull: return (Value){VString, 4, at};
+        case VFalse: case VTrue: return (Value){VString, 7, at + 4};
+        case VNumber: return (Value){VString, 6, at + 11};
+        case VString: return (Value){VString, 6, at + 17};
+        case VArray: return (Value){VString, 5, at + 23};
+        default: return (Value){VString, 6, at + 28};
+    }
+}
 - (Value)text:(String *)s
 {
     int at = (int)self.bytes.count;
