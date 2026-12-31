@@ -1,0 +1,17 @@
+int main(void)
+{
+    for (Integer n = 1000; n <= 4000000; n *= 8) { @autoreleasepool {
+        Integer times = n < 100000 ? 40 : 3; double add = 1e9; double ask = 1e9; double no = 1e9; double gone = 1e9; Integer acc = 0;
+        for (Integer t = 0; t < times; t++) { @autoreleasepool {
+            Date *a = [Date date]; MutableDictionary<Integer, Integer> *m = [MutableDictionary dictionary];
+            for (Integer i = 0; i < n; i++) { m[(i * 2654435761) & 2147483647] = i * 3 + 7; }
+            Date *b = [Date date]; for (Integer i = 0; i < n; i++) { acc += m[(i * 2654435761) & 2147483647]; }
+            Date *c = [Date date]; for (Integer i = 0; i < n; i++) { if ([m containsKey:((i + n) * 2654435761) & 2147483647]) { acc += 1; } }
+            Date *d = [Date date]; for (Integer i = 0; i < n / 2; i++) { [m removeObjectForKey:(i * 2654435761) & 2147483647]; }
+            Date *e = [Date date]; acc += (Integer)m.count;
+            add = MIN(add, [b timeIntervalSinceDate:a]); ask = MIN(ask, [c timeIntervalSinceDate:b]); no = MIN(no, [d timeIntervalSinceDate:c]); gone = MIN(gone, [e timeIntervalSinceDate:d]);
+        } }
+        double f = 1e9 / (double)n; Log(@"%8zd: add %5.1f  ask %5.1f  not there %5.1f  remove %5.1f  (%zd)", n, add * f, ask * f, no * f, gone * f * 2.0, acc);
+    } }
+    return 0;
+}

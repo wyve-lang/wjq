@@ -3,10 +3,16 @@ on: { push: { branches: [look-map] } }
 jobs:
   look:
     runs-on: ubuntu-latest
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5] } }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: wyve-lang/wyve, path: old, ref: 304f10972e5d0341714e7e7560a550063124adb4 }
+      - uses: actions/checkout@v4
+        with: { repository: wyve-lang/wyve, path: new, ref: 511a65dd3791295b72b5f6826c14dea3e668d102 }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download v0.8.1 -R wyve-lang/wyve -p '*linux-x86_64*'; tar xf *.xz; W=$(find . -name wyvec -type f | head -1)
-          grep -m1 'model name' /proc/cpuinfo; $W exe map.wyv -o map; ./map; sudo apt-get install -y linux-tools-generic linux-tools-$(uname -r) > /dev/null 2>&1; perf stat -e page-faults,task-clock ./map 2>&1 | grep -E 'faults|clock|elapsed|sys'; perf record -o p ./map > /dev/null 2>&1; perf report -i p --stdio 2>/dev/null | grep -v '^#' | head -14
+          gh release download v0.8.1 -R wyve-lang/wyve -p '*linux-x86_64*'; tar xf *.xz; W=$PWD/$(find . -name wyvec -type f | head -1)
+          grep -m1 'model name' /proc/cpuinfo
+          for v in old new; do (cd $v; mkdir -p build; $W run selfhost/scripts/build.wyv --release -- $W build/wyvec); for p in map mi; do WYVE_CACHE=$PWD/c-$v $v/build/wyvec exe $p.wyv -o $p-$v; done; done
+          for k in 1 2 3; do for v in old new; do ./map-$v | sed -n '4,6p' | sed "s/^/ROW $v /"; ./mi-$v | sed "s/^/ROW $v /"; done; done
