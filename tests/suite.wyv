@@ -1,0 +1,102 @@
+// jq's own tests, those of jq 1.8.2, which it fetches with curl the first time.
+//
+//     wyvec exe tests/suite.wyv -o suite
+//     ./suite ./wjq [-v]        from the folder of the repository; with -v also what went wrong
+//
+// `jq` has to be there as well: it is what says whether two results are the same JSON.
+
+@interface C : CLibrary
+@symbol("system")
++ (int)run:(String *)command;
+@end
+
+// One test: a filter, its input and its results, or a filter that may not compile
+@interface Test : Object
+@property (copy) String *file;
+@property int line;
+@property BOOL fails;
+@property (copy) String *filter;
+@property (copy) String *input;
+@property (copy) String *want;
+@end
+@implementation Test
+@end
+
+@interface Tests
++ (void)of:(String *)name text:(String *)text into:(MutableArray<Test *> *)all;
+@end
+@implementation Tests
++ (BOOL)isNote:(String *)line { String *t = [line stringByTrimmingWhitespace]; return t.length == 0 || t[0] == '#'; }
++ (void)of:(String *)name text:(String *)text into:(MutableArray<Test *> *)all
+{
+    Array<String *> *lines = [text componentsSeparatedByString:@"\n"]; UInteger i = 0;
+    while (i < lines.count) {
+        if ([Tests isNote:lines[i]]) { i += 1; continue; }
+        Test *t = [Test new]; t.file = name; t.line = (int)i + 1; t.fails = [lines[i] hasPrefix:@"%%FAIL"];
+        if (i + 1 >= lines.count) { break; }
+        t.filter = t.fails ? lines[i + 1] : lines[i]; t.input = t.fails ? @"null" : lines[i + 1];
+        // the results go on to the next empty line
+        MutableArray<String *> *want = [MutableArray array]; i += 2;
+        while (i < lines.count) {
+            if ([lines[i] stringByTrimmingWhitespace].length == 0) { break; }
+            if (![Tests isNote:lines[i]]) { [want addObject:lines[i]]; }
+            i += 1;
+        }
+        t.want = [want componentsJoinedByString:@"\n"]; [all addObject:t];
+    }
+}
+@end
+
+int main(void)
+{
+    if ([ProcessInfo argumentCount] < 2) { Log(@"suite WJQ [-v]"); return 2; }
+    String *own = [ProcessInfo argumentAtIndex:1]; BOOL tells = [ProcessInfo argumentCount] > 2;
+    String *fetch = [@[@"set -e; at=https://raw.githubusercontent.com/jqlang/jq/jq-1.8.2/tests; to=tests/upstream\n",
+        @"for f in jq.test man.test onig.test optional.test base64.test uri.test modules/a.jq modules/b/b.jq modules/c/c.jq modules/c/d.jq modules/cycle_a.jq ",
+        @"modules/cycle_b.jq modules/cycle_self.jq modules/data.json modules/lib/jq/e/e.jq modules/lib/jq/f.jq modules/shadow1.jq modules/shadow2.jq ",
+        @"modules/syntaxerror/syntaxerror.jq modules/test_bind_order.jq modules/test_bind_order0.jq modules/test_bind_order1.jq modules/test_bind_order2.jq; do\n",
+        @"[ -e $to/$f ] || { mkdir -p $(dirname $to/$f); curl -fsSL -o $to/$f $at/$f; }; done\n"] componentsJoinedByString:@""];
+    // `.+0` makes numbers of all that are written in another way, and `-S` puts the keys in order. What is no JSON is compared as it is.
+    String *one = [@[@"i=$2; export PAGER=less; perl -e 'alarm 20; exec @ARGV' \"$1\" -c -L \"$PWD/tests/upstream/modules\" -- \"$(cat $i.filter)\" < $i.input > $i.out 2> $i.err; rc=$?\n",
+        @"if [ -e $i.fails ]; then [ $rc = 3 ] && echo ok > $i.is || echo wrong > $i.is; exit 0; fi\n",
+        @"same() { jq -cS 'walk(if type == \"number\" then . + 0 else . end)' $1 2> /dev/null; }\n",
+        @"if a=$(same $i.want) && b=$(same $i.out); then :; else a=$(cat $i.want); b=$(cat $i.out); fi\n",
+        @"[ $rc != 142 ] && [ \"$a\" = \"$b\" ] && echo ok > $i.is || echo wrong > $i.is\n"] componentsJoinedByString:@""];
+    if ([C run:fetch] != 0) { Log(@"jq's tests could not be fetched"); return 2; }
+    MutableArray<Test *> *all = [MutableArray array]; Array<String *> *names = @[@"base64", @"jq", @"man", @"onig", @"optional", @"uri"];
+    for (String *name in names) {
+        Result<String *> *text = [String stringWithContentsOfFile:[String stringWithFormat:@"tests/upstream/%@.test", name]];
+        if (!text.ok) { Log(@"tests/upstream/%@.test cannot be read", name); return 2; }
+        [Tests of:name text:text.value into:all];
+    }
+    [C run:@"rm -rf suite.tmp && mkdir suite.tmp"];
+    for (UInteger i = 0; i < all.count; i++) {
+        Test *t = all[i]; String *at = [String stringWithFormat:@"suite.tmp/%zu", i];
+        BOOL there = [t.filter writeToFile:[at stringByAppendingString:@".filter"]] && [t.input writeToFile:[at stringByAppendingString:@".input"]] && [t.want writeToFile:[at stringByAppendingString:@".want"]];
+        if (there && t.fails) { there = [@"" writeToFile:[at stringByAppendingString:@".fails"]]; }
+        if (!there) { Log(@"cannot write %@", at); return 2; }
+    }
+    if (![one writeToFile:@"suite.tmp/one.sh"]) { Log(@"cannot write suite.tmp/one.sh"); return 2; }
+    // once by itself first: macOS looks through a program that it has not seen
+    int rc = [C run:[String stringWithFormat:@"cp '%@' suite.tmp/own && suite.tmp/own -n 1 > suite.tmp/log && seq 0 %zu | xargs -P 6 -I{} sh suite.tmp/one.sh suite.tmp/own suite.tmp/{}", own, all.count - 1]];
+    if (rc != 0) { Log(@"the tests could not be run"); return 2; }
+    int right = 0;
+    for (String *name in names) {
+        int ok = 0, of = 0;
+        for (UInteger i = 0; i < all.count; i++) {
+            Test *t = all[i]; if (![t.file isEqualToString:name]) { continue; }
+            of += 1; String *at = [String stringWithFormat:@"suite.tmp/%zu", i];
+            Result<String *> *is = [String stringWithContentsOfFile:[at stringByAppendingString:@".is"]];
+            if (is.ok && [is.value isEqualToString:@"ok\n"]) { ok += 1; continue; }
+            if (!tells) { continue; }
+            Log(@"-- %@:%d %@", t.file, t.line, t.filter); Log(@"   in   %@", t.input); Log(@"   want %@", t.fails ? @"an error when it is compiled" : t.want);
+            for (String *part in @[@"out", @"err"]) {
+                Result<String *> *got = [String stringWithContentsOfFile:[String stringWithFormat:@"%@.%@", at, part]];
+                if (got.ok) { Log(@"   %@  %@", part, [got.value substringToIndex:MIN(got.value.length, 300)]); }
+            }
+        }
+        Log(@"%@: %d of %d", name, ok, of); right += ok;
+    }
+    Log(@"%d of %zu", right, all.count); [C run:@"rm -rf suite.tmp"];
+    return right == (int)all.count ? 0 : 1;
+}

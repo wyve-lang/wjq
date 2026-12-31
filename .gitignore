@@ -3,5 +3,7 @@
 *.o
 __pycache__/
 /tests/upstream/
-beside
+/beside
+/suite
+suite.tmp/
 beside.tmp/
