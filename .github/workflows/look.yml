@@ -14,6 +14,6 @@ jobs:
           echo "cb2ebe7a0b91e0c7c6e06aa19bfff603008b658a2431de58df7a1eb41a97a588  w.tar.xz" | sha256sum -c --quiet; tar xf w.tar.xz
           sudo apt-get install -y -q linux-perf >/dev/null 2>&1 || sudo apt-get install -y -q linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1 || true; which perf || true
           W="$PWD/wyvec-linux-x86_64/wyvec"; clang --version | head -1
-          "$W" exe b64ways.wyv -o w0 && WYVE_CPU=x86-64-v3 "$W" exe b64ways.wyv -o w3 && for i in 1 2; do echo "LOOK default $(./w0 | tail -1)"; echo "LOOK v3 $(./w3 | tail -1)"; done
+          "$W" exe b64ways.wyv -o w0 && WYVE_CPU=x86-64-v3 "$W" exe b64ways.wyv -o w3 && for i in 1 2; do ./w0 | head -1 | sed 's/^/LOOK /'; echo "LOOK default $(./w0 | tail -1)"; echo "LOOK v3 $(./w3 | tail -1)"; done
           WYVE_CPU=x86-64-v3 "$W" build b64ways.wyv -o w.ll && clang -O3 -march=x86-64-v3 -S -Rpass=loop-vectorize w.ll -o w.s 2>&1 | grep -c vectorized
           sudo perf record -q -o p.data ./w3 >/dev/null 2>&1; sudo perf report -i p.data --stdio --percent-limit 1 2>/dev/null | grep -vE '^#|^$' | head -12 | sed 's/^/PERF /'
