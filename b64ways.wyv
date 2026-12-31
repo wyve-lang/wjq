@@ -25,7 +25,7 @@
 @implementation B
 + (Byte)map8:(const Byte *restrict)t count:(UInteger)m to:(Byte *restrict)s count:(UInteger)k
 {
-    if (m != k) { return 255; } Byte all = 0; for (UInteger i = 0; i < m; i++) { Byte v = (Byte)([B sextet:t[i]] & 255); s[i] = v; all |= v; } return all;
+    if (m != k) { return 255; } Byte all = 0; for (UInteger i = 0; i < m; i++) { Byte v = (Byte)([B sextet:t[i]] & 255); s[i] = v; all = (Byte)(all | v); } return all;
 }
 + (void)words8:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n pairs:(UInteger)g
 {
