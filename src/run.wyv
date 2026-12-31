@@ -124,6 +124,16 @@
     if (count > from) { [self.cells removeObjectsInRange:MakeRange((UInteger)from, (UInteger)(count - from))]; }
     return v;
 }
+// The same, where `v` comes from `old`: an array that lies where it lay, and has only got longer, may have something new in its new items alone.
+- (Value)settle:(Value)v from:(int)from after:(Value)old
+{
+    int count = (int)self.cells.count; if (count == from) { return v; }
+    if (v.kind != VArray) { return [self settle:v from:from]; }
+    if (old.kind != VArray || old.x != v.x || old.len == 0 || v.len < old.len || (int)v.x + v.len > from) { return v; }
+    for (int i = old.len; i < v.len; i++) { Value x = self.cells[(int)v.x + i]; if (x.kind == VArray || x.kind == VObject) { return v; } }
+    [self.cells removeObjectsInRange:MakeRange((UInteger)from, (UInteger)(count - from))];
+    return v;
+}
 - (Value)kept:(int)n of:(Value)v env:(int)env
 {
     int envs = self.envsUsed; Value x = [self arg:n of:v env:env]; self.envsUsed = envs;
@@ -418,14 +428,14 @@
                     Value to = [self arg:self.kids[s.b] of:v env:env]; if (self.state != 0) { return none; }
                     if (to.kind != VNumber) { return [self fail:@"Range bounds must be numeric"]; }
                     int envs = self.envsUsed;
-                    for (double q = 0; q < to.x; q += 1) { start = [self one:d.c of:start env:[self push:(Env){q == 0 ? [Machine zero] : (Value){VNumber, 0, q}, -1, 0, env}]]; self.envsUsed = envs; if (self.state != 0) { return none; } }
+                    for (double q = 0; q < to.x; q += 1) { Value old = start; int from = (int)self.cells.count; start = [self one:d.c of:start env:[self push:(Env){q == 0 ? [Machine zero] : (Value){VNumber, 0, q}, -1, 0, env}]]; self.envsUsed = envs; if (self.state != 0) { return none; } start = [self settle:start from:from after:old]; }
                     return start;
                 }
                 if (self.nodes[d.c].one != 0 && s.flat != 0 && s.op == OIterate) {
                     Value a = [self arg:s.a of:v env:env]; if (self.state != 0) { return none; }
                     if (a.kind != VArray && a.kind != VObject) { [self cannotIterate:a]; return none; }
                     int envs = self.envsUsed, step = a.kind == VObject ? 2 : 1, at = (int)a.x + step - 1;
-                    for (int i = 0; i < a.len; i++) { Value x = self.cells[at + i * step]; start = [self one:d.c of:start env:[self push:(Env){x, -1, 0, env}]]; self.envsUsed = envs; if (self.state != 0) { return none; } }
+                    for (int i = 0; i < a.len; i++) { Value x = self.cells[at + i * step]; Value old = start; int from = (int)self.cells.count; start = [self one:d.c of:start env:[self push:(Env){x, -1, 0, env}]]; self.envsUsed = envs; if (self.state != 0) { return none; } start = [self settle:start from:from after:old]; }
                     return start;
                 }
                 int t = [self then:(Then){.kind = KReduce, .node = n, .env = env, .v = start}];
@@ -1425,7 +1435,7 @@
     if ([self printShort:v]) { self.last = v.kind; if (self.out.count > 60000 && !self.holding) { [self flush]; } return; }
     if (v.kind == VString && self.raw && !self.ascii) { int at = [Machine place:v]; [self put:at count:v.len]; }
     else if (v.kind == VObject && self.filled > 0 && (int)v.x == self.filled) { [self printInput]; }
-    else { [self write:v indent:self.compact ? -1 : 0]; }
+    else { self.flows = !self.holding; [self write:v indent:self.compact ? -1 : 0]; self.flows = NO; }
     self.last = v.kind;
     if (!self.joined) { [self.out addObject:'\n']; }
     if (self.out.count > 60000 && !self.holding) { [self flush]; }

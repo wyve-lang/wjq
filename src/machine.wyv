@@ -24,6 +24,7 @@
 @property MutableArray<Scope> *scopes;
 @property MutableArray<Function> *functions;
 @property MutableArray<Byte> *out;
+@property BOOL flows;                    // what is written goes out as it is made, and need not be whole first
 @property BOOL holding;                  // nothing goes out yet
 @property int scopeBase;
 @property int depth;                         // how many entries of `envs` there are where the parser is
@@ -247,6 +248,7 @@
 - (int)eval:(int)n of:(Value)v at:(Value)p env:(int)env then:(int)k;
 - (Value)one:(int)n of:(Value)v env:(int)env;
 - (Value)settle:(Value)v from:(int)from;
+- (Value)settle:(Value)v from:(int)from after:(Value)old;
 + (int)compare:(int)op of:(Value)a and:(Value)b;
 + (Value)quick:(Node)d left:(Node)l right:(Node)r of:(Value)v;
 - (Value)row:(int)f of:(int)n from:(Value)start by:(double)by first:(int)first step:(int)step env:(int)env;

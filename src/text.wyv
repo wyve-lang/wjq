@@ -198,6 +198,7 @@
     int level = 0;
     for (;;) {
         BOOL inside = NO;
+        if (self.flows && self.out.count > 60000) { [self flush]; }
         switch (v.kind) {
             case VNull: [self say:@"null"]; break;
             case VFalse: [self say:@"false"]; break;
