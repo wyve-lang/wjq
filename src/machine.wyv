@@ -51,7 +51,7 @@
 @property MutableArray<int> *linesBefore;    // how many there were when each file began
 @property BOOL whole;                        // an input is so large that all is read at once: what is made on the way is not cleared up in between
 @property BOOL stopped;                      // nothing more is to be read
-@property int noLineTo;                      // no line ends from `linesAt` up to here
+@property int pieceAt;                       // where the piece begins in which jq reads what is at `linesAt`: this may be before what is still here
 @property MutableArray<int> *fileAt;         // where in `bytes` each file begins, how many of these were passed, and what they are called
 @property int filesPassed;
 @property MutableArray<String *> *fileNames;

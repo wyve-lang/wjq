@@ -232,22 +232,31 @@
     }
     self.allLines = all; self.goneLines = all - [Machine lines:self.bytes from:self.inputStart to:self.inputEnd];
 }
-// How many lines of its file jq has read when it has the input that was read last: up to the end of the line that it ends in.
+// How many lines of its file jq has read when it has the input that was read last. It reads a line in pieces of 4091 bytes, and a few more if a letter is
+// cut, so the end of the line that the input is in only counts if it is in the same piece.
 - (int)line
 {
     [self count];
     int at = self.byLine && self.inputAt > self.inputStart ? self.inputAt - 1 : self.inputAt;
-    if (self.linesAt > at) { return self.lines; }
     while (self.filesPassed < (int)self.fileAt.count && (self.fileAt[self.filesPassed] < at || self.filesPassed == 0)) {
         int from = self.fileAt[self.filesPassed];
         self.linesAt = MAX(from, self.inputStart); self.lines = from >= self.inputStart ? 0 : self.goneLines - self.linesBefore[self.filesPassed]; self.filesPassed += 1;
+        self.pieceAt = from >= self.inputStart ? from : self.inputStart - self.goneColumns;
     }
-    self.lines += [Machine lines:self.bytes from:self.linesAt to:at]; self.linesAt = at;
-    int end = self.filesPassed < (int)self.fileAt.count ? self.fileAt[self.filesPassed] : self.inputEnd, i = MAX(at, self.noLineTo);
-    while (i < end && self.bytes[i] != '\n') { i += 1; }
-    if (i < end) { self.lines += 1; self.linesAt = i + 1; return self.lines; }
-    self.noLineTo = i;
-    return self.ended || end != self.inputEnd || end - at > 65536 ? self.lines : self.lines + 1;
+    int last = at; while (last > self.linesAt && self.bytes[last - 1] != '\n') { last -= 1; }
+    if (last > self.linesAt) { self.pieceAt = last; self.lines += [Machine lines:self.bytes from:self.linesAt to:at]; }
+    self.linesAt = MAX(at, self.linesAt);
+    int end = self.filesPassed < (int)self.fileAt.count ? self.fileAt[self.filesPassed] : self.inputEnd;
+    // a text, an array or an object is there with its last byte, and a number with the one after it
+    Byte c = at > self.inputStart ? self.bytes[at - 1] : 0; int seen = !self.byLine && (c == '"' || c == ']' || c == '}') ? at - 1 : at, next = self.pieceAt + 4091;
+    while (YES) {
+        if (next > self.inputStart && next < end) { int first = next - 1; while (first > next - 4 && first > self.inputStart && (self.bytes[first] & 192) == 128) { first -= 1; }
+            Byte b = self.bytes[first]; int size = b < 192 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4; next = MAX(next, first + size); }
+        if (next > seen) { break; }
+        self.pieceAt = next; next += 4091;
+    }
+    for (int i = at; i < MIN(end, next); i++) { if (self.bytes[i] == '\n') { return self.lines + 1; } }
+    return self.ended || end != self.inputEnd || next <= end ? self.lines : self.lines + 1;
 }
 - (String *)place
 {
@@ -267,7 +276,7 @@
     self.goneLines = lines; self.goneColumns = column; self.mendedTo -= from - to;
     for (int i = 0; i < n; i++) { self.bytes[to + i] = self.bytes[from + i]; }
     [self.bytes removeObjectsInRange:MakeRange((UInteger)(to + n), self.bytes.count - (UInteger)(to + n))];
-    self.inputAt = to; self.inputEnd = to + n; self.bytesKept = to + n; self.noLineTo = to; self.linesAt = to;
+    self.inputAt = to; self.inputEnd = to + n; self.bytesKept = to + n; self.pieceAt = to - column; self.linesAt = to;
     if (self.filesPassed > 0) { self.lines = lines - self.linesBefore[self.filesPassed - 1]; }
     for (UInteger i = 0; i < self.fileAt.count; i++) { self.fileAt[i] -= from - to; }
 }

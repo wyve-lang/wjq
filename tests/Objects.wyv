@@ -1,0 +1,127 @@
+// Filters that ask many objects for a few of their fields: the objects one after another, or in arrays
+
+#import "Dice.wyv"
+
+@interface Objects : Object
+@property (strong) Dice *dice;
+/// Are there blanks in odd places?
+@property BOOL odd;
+- (String *)times:(int)n of:(String *)s;
+- (String *)blank;
+- (String *)value:(int)deep;
+- (String *)object:(int)deep;
+- (String *)all:(int)n between:(String *)s;
+- (String *)text:(BOOL)inArrays;
+- (String *)key;
+- (Case)asks;
+- (String *)part:(int)deep;
+- (String *)element;
+- (Case)stream;
+@end
+@implementation Objects
+- (String *)times:(int)n of:(String *)s
+{
+    MutableString *out = [MutableString string]; for (int i = 0; i < n; i++) { [out appendString:s]; } return [out copy];
+}
+- (String *)blank { return self.odd ? [self.dice of:@"~~~~~ ~\t"] : @""; }
+- (String *)value:(int)deep
+{
+    Dice *d = self.dice; int k = [d below:100];
+    if (k < 55) {
+        if ([d oneIn:2]) { return [String stringWithFormat:@"%d", [d below:10]]; }
+        return [d of:@"0~-0~00~7~07~5~5.0~5.5~1e1~-3~123456789~1234567890~123456789012345~1234567890123456~12345678901234567890~0.1~1E400~4~6"];
+    }
+    if (k < 75) {
+        String *s = [d of:@"\"x\"~\"\"~\"é\"~\"a\\nb\"~\"a\\u0041\"~DEL~58~59~200~\"5\"~\"\\\\\""];
+        // the last of the ASCII characters, which `tojson` writes as it is
+        if ([s isEqualToString:@"DEL"]) { return [String stringWithFormat:@"\"%c\"", 127]; }
+        return [s hasPrefix:@"\""] ? s : [String stringWithFormat:@"\"%@\"", [self times:[s intValue] of:@"y"]];
+    }
+    if (k < 85 || deep > 2) { return [d of:@"null~true~false"]; }
+    if (k >= 92) { return [self object:deep + 1]; }
+    MutableArray<String *> *all = [MutableArray array]; int n = [d below:4]; for (int i = 0; i < n; i++) { [all addObject:[self value:deep + 1]]; }
+    return [String stringWithFormat:@"[%@]", [all componentsJoinedByString:@","]];
+}
+- (String *)object:(int)deep
+{
+    Dice *d = self.dice; MutableArray<String *> *all = [MutableArray array]; int n = [d oneIn:33] && deep == 0 ? 200 : [d below:6];
+    for (int i = 0; i < n; i++) {
+        String *a = [self blank]; String *k = [d of:@"a~b~id~~long_key_of_one~é~k1~k2"]; String *b = [self blank]; String *c = [self blank]; String *v = [self value:deep];
+        [all addObject:[String stringWithFormat:@"%@\"%@\"%@:%@%@%@", a, k, b, c, v, [self blank]]];
+    }
+    return [String stringWithFormat:@"{%@%@}", [self blank], [all componentsJoinedByString:@","]];
+}
+- (String *)all:(int)n between:(String *)s
+{
+    MutableArray<String *> *out = [MutableArray array]; for (int i = 0; i < n; i++) { [out addObject:[self.dice oneIn:40] ? [self value:0] : [self object:0]]; }
+    return [out componentsJoinedByString:s];
+}
+- (String *)text:(BOOL)inArrays
+{
+    Dice *d = self.dice; if (!inArrays) { String *s = [d of:@"\n~\n~\n~ ~~\n\n~\r\n"]; return [self all:[[d of:@"1~5~40~300"] intValue] between:s]; }
+    MutableArray<String *> *out = [MutableArray array]; int n = [[d of:@"1~1~3"] intValue]; String *s = [d of:@"\n~~ "];
+    for (int i = 0; i < n; i++) {
+        String *a = [d of:@"[~ [ ~[\n"]; String *b = [d of:@",~,~, ~ , ~\n,~\t,\r\n"]; String *c = [self all:[[d of:@"0~1~5~40~300"] intValue] between:b];
+        [out addObject:[String stringWithFormat:@"%@%@%@", a, c, [d of:@"]~ ]~\n]"]]];
+    }
+    return [out componentsJoinedByString:s];
+}
+- (String *)key { return [self.dice of:@".a~.b~.id~.[\"é\"]~.k1~.[\"\"]"]; }
+- (Case)asks
+{
+    Dice *d = self.dice; self.odd = [d below:5] < 2; BOOL inArrays = [d below:100] < 35; String *t = [self text:inArrays];
+    if ([d below:10] < 3) { t = [t stringByAppendingString:[d of:@"\n~  ~\n5~\n5\n~\n[1] \n~\n\"x\"\n\n"]]; }
+    if ([d oneIn:5]) {
+        UInteger at = (UInteger)[d below:(int)t.length];
+        if (t[at] < 128 && (at + 1 == t.length || t[at + 1] < 128)) { t = [String stringWithFormat:@"%@%@%@", [t substringToIndex:at], [d of:@"}~{~\"~,~x~"], [t substringFromIndex:at + 1]]; }
+    }
+    String *p = [String stringWithFormat:@"%@ %@", [self key], [d of:@"<~>~<=~>=~==~!="]]; p = [String stringWithFormat:@"%@ %@", p, [d of:@"5~4~0~-0~5.5~-3~1e1~123456789~12345678901234567890~\"x\"~null~nan"]];
+    if ([d below:20] < 3) { p = [@"5 < " stringByAppendingString:[self key]]; }
+    String *g = [d of:@"K~K~.~{a,b}~[.a,.id]~empty~1~.a+1?~select(.b)~.a,.b"]; if ([g isEqualToString:@"K"]) { g = [self key]; }
+    String *f = [d of:@"K~select(P) | G~select(P) | G~select(P)~if P then G else empty end~select(P|not)|G"];
+    if ([f isEqualToString:@"K"]) { f = [self key]; }
+    f = [[f stringByReplacingOccurrencesOfString:@"P" withString:p] stringByReplacingOccurrencesOfString:@"G" withString:g];
+    if (inArrays) { f = [f containsString:@","] ? [String stringWithFormat:@"%@ | (%@)", [d of:@".[]~.[]~.[]?"], f] : [String stringWithFormat:@"%@ | %@", [d of:@".[]~.[]~.[]?"], f]; }
+    return (Case){[d of:@"-c~-c~-c~-r~-cr~-cj~-cS~-ca~-ce~~--tab"], f, t};
+}
+- (String *)part:(int)deep
+{
+    Dice *d = self.dice;
+    switch ([d below:deep < 2 ? 9 : 6]) {
+        case 0: return @"null";
+        case 1: return @"true";
+        case 2: return [String stringWithFormat:@"%d", [d below:9]];
+        case 3: return @"\"x\"";
+        case 4: return [d of:@"\"q\\\"é\\n\"~\"q\\\"\\u00e9\\n\""];
+        case 5: return [String stringWithFormat:@"%d.%d%d", [d below:5], [d below:1000000], 1 + [d below:9]];
+        case 6: { MutableArray<String *> *all = [MutableArray array]; int n = [d below:3]; for (int i = 0; i < n; i++) { [all addObject:[self part:deep + 1]]; } return [String stringWithFormat:@"[%@]", [all componentsJoinedByString:@","]]; }
+        case 7: { String *k = [d of:@"a~b"]; return [String stringWithFormat:@"{\"%@\":%@}", k, [self part:deep + 1]]; }
+        default: return @"{}";
+    }
+}
+- (String *)element
+{
+    Dice *d = self.dice;
+    if ([d oneIn:8]) { return [self part:0]; }
+    MutableArray<String *> *keys = [@[@"id", @"a", @"b", @"zz", @"c"] mutableCopy]; MutableArray<String *> *all = [MutableArray array]; int n = [d below:6];
+    String *colon = [d of:@":~: "]; String *comma = [d of:@",~, ~,\n  "];
+    for (int i = 0; i < n; i++) {
+        UInteger at = (UInteger)[d below:(int)keys.count]; String *k = keys[at]; [keys removeObjectAtIndex:at];
+        [all addObject:[String stringWithFormat:@"\"%@\"%@%@", k, colon, [k isEqualToString:@"id"] && ![d oneIn:10] ? [String stringWithFormat:@"%d", [d below:9]] : [self part:0]]];
+    }
+    return [String stringWithFormat:@"{%@}", [all componentsJoinedByString:comma]];
+}
+- (Case)stream
+{
+    Dice *d = self.dice; int n = [[d of:@"0~1~3~8~8~8~5"] intValue]; if (n == 5 && [d below:20] < 3) { n = 3000; }
+    MutableArray<String *> *all = [MutableArray array]; for (int i = 0; i < n; i++) { [all addObject:[self element]]; }
+    String *t = [String stringWithFormat:@"[%@]", [all componentsJoinedByString:[d of:@",~, ~,\n "]]];
+    if ([d oneIn:4]) {
+        UInteger at = (UInteger)[d below:(int)t.length];
+        if (t[at] < 128 && (at + 1 == t.length || t[at + 1] < 128)) { t = [String stringWithFormat:@"%@%@%@", [t substringToIndex:at], [d of:@"~}~]~,~\"~x"], [t substringFromIndex:at + 1]]; }
+    }
+    t = [t stringByAppendingString:[d of:@"~\n~ 7\n~\n[{\"id\":4,\"a\":\"x\"}]"]];
+    String *f = [d of:@".id~select(.id>3)|.a~select(.id>3)~{id,a}~[.a,.b]~.a,.b~.id+1~.a|length~select(.a==\"x\")~.b//\"none\"~if .id>2 then .a else .b end~.id|tostring~(.a|.b?)~-.id~select(.id>2 and .b)~{(.a):1}~.a.b~[.id,.id]|add~.id as $x|$x+1~.missing~range(.id)~.a[]?~.id,error~1~empty~.~.id/0"];
+    return (Case){[d of:@"-c~-c~-r~~-c -S~-e~-j~-c -a"], [@".[] | " stringByAppendingString:f], t};
+}
+@end

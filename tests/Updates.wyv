@@ -1,0 +1,102 @@
+// Filters that change objects over and over while older states of them are still held
+
+#import "Dice.wyv"
+
+@interface Updates : Object
+@property (strong) Dice *dice;
+/// Filters that may stand for one, from the functions that are defined
+@property (strong) MutableArray<String *> *calls;
+- (String *)key;
+/// `held`: how many variables there are, `$v0` and so on. `inLoop`: is there an `$x`?
+- (String *)variable:(int)held in:(BOOL)inLoop;
+- (String *)number:(int)held in:(BOOL)inLoop;
+- (String *)value:(int)held in:(BOOL)inLoop;
+- (String *)update:(int)held in:(BOOL)inLoop;
+- (String *)filter:(int)deep held:(int)held in:(BOOL)inLoop;
+- (Case)owned;
+@end
+@implementation Updates
+- (String *)key { return [self.dice of:@"a~b~c~n~o"]; }
+- (String *)variable:(int)held in:(BOOL)inLoop
+{
+    int n = [self.dice below:inLoop ? held + 1 : held];
+    return n == held ? @"$x" : [String stringWithFormat:@"$v%d", n];
+}
+- (String *)number:(int)held in:(BOOL)inLoop
+{
+    Dice *d = self.dice; int k = [d below:100]; BOOL some = held > 0 || inLoop;
+    if (k < 35) { return [String stringWithFormat:@"%d", [d below:10]]; }
+    if (k < 70) { return [String stringWithFormat:@"(.%@|numbers // 1)", [self key]]; }
+    if (some && k < 80) { return [String stringWithFormat:@"(%@|.n? // 2)", [self variable:held in:inLoop]]; }
+    String *a = [self number:held in:inLoop]; String *op = [d of:@"+~-~*"];
+    return [String stringWithFormat:@"(%@%@%@)", a, op, [self number:held in:inLoop]];
+}
+- (String *)value:(int)held in:(BOOL)inLoop
+{
+    Dice *d = self.dice; int k = [d below:100]; BOOL some = held > 0 || inLoop;
+    if (k < 40) { return [self number:held in:inLoop]; }
+    if (k < 55) { String *a = [self key]; return [String stringWithFormat:@"[.%@,%@]", a, [self number:held in:inLoop]]; }
+    if (k < 70) { String *a = [self key]; String *b = [self key]; String *c = [self key]; return [String stringWithFormat:@"{%@:.%@,%@:%@}", a, b, c, [self number:held in:inLoop]]; }
+    if (some && k < 85) { return [self variable:held in:inLoop]; }
+    return k < 92 ? [@"." stringByAppendingString:[self key]] : [d of:@".~[.]~{o:.}~null"];
+}
+- (String *)update:(int)held in:(BOOL)inLoop
+{
+    Dice *d = self.dice; int k = [d below:100]; String *a = [self key];
+    if (k < 45) { return [String stringWithFormat:@".%@ = %@", a, [self value:held in:inLoop]]; }
+    if (k < 65) { return [String stringWithFormat:@".n += %@", [self number:held in:inLoop]]; }
+    if (k < 75) { return [String stringWithFormat:@".%@ |= %@", a, [d of:@".~[.]~(numbers//0)+1~{a:.}~(objects//{})|.a=1|.b=2"]]; }
+    if (k < 82) { String *b = [self key]; return [String stringWithFormat:@".%@.%@? = %@", a, b, [self number:held in:inLoop]]; }
+    if (k < 87) { return [String stringWithFormat:@".%@ //= %@", a, [self number:held in:inLoop]]; }
+    if (k < 92) { return [String stringWithFormat:@"del(.%@)", a]; }
+    if (k < 96) { return [String stringWithFormat:@".%@ += null", a]; }
+    return [String stringWithFormat:@". + {%@:%@}", a, [self number:held in:inLoop]];
+}
+- (String *)filter:(int)deep held:(int)held in:(BOOL)inLoop
+{
+    Dice *d = self.dice;
+    if (deep <= 0) {
+        if ([d below:5] > 0) { return [self update:held in:inLoop]; }
+        int n = [d below:(int)self.calls.count + 1]; return n == 0 ? @"." : self.calls[n - 1];
+    }
+    // `A`, `B` and `C` are filters, `U` is an update, and `K` a key. `A` and `B` see what is held here
+    int k = [d below:100]; String *way = @""; int more = held; BOOL loops = inLoop;
+    if (k < 36) { way = @"(A | B)"; }
+    else if (k < 50) {
+        String *v = [String stringWithFormat:@"$v%d", held]; more = held + 1;
+        String *first = [[d of:@".~.K~(.a,.b)~{o:.}~[.]~.n~U"] stringByReplacingOccurrencesOfString:@"K" withString:[self key]];
+        if ([first isEqualToString:@"U"]) { first = [self update:held in:inLoop]; }
+        if ([d below:10] < 7) { way = [String stringWithFormat:@"(%@ as %@ | A | .o = %@)", first, v, [[d of:@"V~0~V|.n?"] stringByReplacingOccurrencesOfString:@"V" withString:v]]; }
+        else { way = [String stringWithFormat:@"(. as %@ | A | [., %@] | {a:.[0],b:.[1],n:1})", v, v]; }
+    }
+    else if (k < 60) { way = [String stringWithFormat:@"(if %@ then A else B end)", [d of:@".a~.n==1~(.a,.b)~(.n|numbers//0) > 2"]]; }
+    else if (k < 70) { String *from = [d of:@"range(3)~.[]?~(.a,.b)~[1,2][]"]; way = [String stringWithFormat:@"(reduce %@ as $x (%@; A))", from, [d of:@".~{n:0}~{}~U"]]; loops = YES; }
+    else if (k < 75) { way = @"((A), (B))"; }
+    else if (k < 79) { way = @"(A // B)"; }
+    else if (k < 83) { way = @"(try A catch {n:2})"; }
+    else if (k < 87) { way = @"([limit(2; A, B)] | {a:.[0],b:.[1],n:3})"; }
+    else if (k < 91) { way = deep < 3 ? @"({n:0,o:.} | until(.n >= 3; A | .n = ((.n|numbers//0)|floor) + 1 | if .n > 9 then .n = 9 else . end | .c = 1))" : @"A"; }
+    else if (k < 95) { way = @"(last(foreach range(3) as $x (.; A; [., $x])) | {a:.[0],n:1})"; loops = YES; }
+    else { way = @"([.,.] | map(A) | {a:.[0],b:.[1],n:1})"; }
+    MutableString *out = [MutableString string];
+    for (UInteger i = 0; i < way.length; i++) {
+        Byte c = way[i];
+        if (c == 'A' || c == 'B') { [out appendString:[self filter:deep - 1 held:more in:loops]]; }
+        else if (c == 'U') { [out appendString:[self update:held in:inLoop]]; }
+        else { [out appendString:[way substringWithRange:MakeRange(i, 1)]]; }
+    }
+    return [out copy];
+}
+- (Case)owned
+{
+    Dice *d = self.dice; MutableString *out = [MutableString string]; MutableArray<String *> *known = [MutableArray array];
+    if ([d oneIn:2]) {
+        self.calls = [@[@"h"] mutableCopy]; [out appendFormat:@"def g(h): %@; ", [self filter:1 held:0 in:NO]]; self.calls = [MutableArray array];
+        for (int i = 0; i < 2; i++) { [known addObject:[String stringWithFormat:@"g(%@)", [self filter:0 held:0 in:NO]]]; }
+    }
+    self.calls = [MutableArray array]; [self.calls addObjectsFromArray:known];
+    if ([d below:10] < 3) { [out appendFormat:@"def r0: %@; ", [self filter:1 held:0 in:NO]]; [self.calls addObject:@"r0"]; }
+    [out appendFormat:@"(objects//{n:0}) | . as $first | %@ | [., $first]", [self filter:1 + [d below:4] held:0 in:NO]];
+    return (Case){@"-c", [out copy], @"{\"a\":1,\"b\":{\"a\":2,\"n\":5},\"n\":1}\n{\"a\":null,\"b\":[1],\"c\":3,\"n\":4,\"o\":{\"n\":7,\"a\":1}}\n{}\n{\"a\":1,\"b\":2,\"c\":3,\"n\":1,\"o\":1,\"p\":1,\"q\":1,\"r\":1,\"s\":1,\"t\":1}\n"};
+}
+@end
