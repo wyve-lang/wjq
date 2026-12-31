@@ -1,0 +1,15 @@
+int main(void)
+{
+    UInteger sizes[8] = {3, 12, 30, 45, 100, 300, 3000, 30000}; UInteger x = 0;
+    for (int q = 0; q < 8; q++) {
+        UInteger n = sizes[q]; UInteger rounds = 30000000 / (n + 100); MutableArray<Byte> *b = [MutableArray arrayWithLength:n]; for (UInteger i = 0; i < n; i++) { b[i] = (Byte)(i * 37 & 255); }
+        Data *d = [Data dataWithBytes:b length:n]; String *t = [d base64EncodedString]; double p = 1e9; double r = 1e9;
+        for (int k = 0; k < 5; k++) {
+            Date *a = [Date date]; for (UInteger j = 0; j < rounds; j++) { @autoreleasepool { x += [d base64EncodedString].length; } } Date *c = [Date date];
+            for (UInteger j = 0; j < rounds; j++) { @autoreleasepool { Result<Data *> *v = [Data dataWithBase64EncodedString:t]; if (v.ok) { x += v.value.length; } } } Date *e = [Date date];
+            p = MIN(p, [c timeIntervalSinceDate:a]); r = MIN(r, [e timeIntervalSinceDate:c]);
+        }
+        Log(@"%zu bytes: written in %.1f ns, read in %.1f ns", n, p * 1e9 / (double)rounds, r * 1e9 / (double)rounds);
+    }
+    Log(@"%zu", x); return 0;
+}
