@@ -1,61 +1,88 @@
-// A heap with four children for each place. Taking the greatest walks the hole down to a leaf first, and then up.
-@interface Heap
-@bounds(h: n)
-+ (void)up:(Integer *)h count:(UInteger)n from:(UInteger)start with:(Integer)x;
-@bounds(h: n)
-+ (void)fill:(Integer *)h count:(UInteger)n live:(UInteger)live with:(Integer)x;
+// The greatest number first. What is added waits, unsorted, until something is taken. Many at once are then sorted into a row, of which the last is taken, and
+// a few go into a heap with four children for each place; the greater of the two is the next. A row is only made anew when at least a quarter as many wait as are
+// in it, so that no order of adding and taking costs more than some steps for each, as with a heap alone.
+@interface PriorityQueue : Object
+@property (strong) MutableArray<Integer> *waiting;
+@property (strong) MutableArray<Integer> *row;
+@property (strong) MutableArray<Integer> *tree;
+@property UInteger live;
+- (void)addObject:(Integer)x;
+- (UInteger)count;
+- (Integer)removeFirst;
+- (void)settle;
+// `x` goes to the place `start` of the tree, or above it, and into the hole at its top
+- (void)up:(Integer)x from:(UInteger)start;
+- (void)fill:(Integer)x;
 @end
-@implementation Heap
-+ (void)up:(Integer *)h count:(UInteger)n from:(UInteger)start with:(Integer)x
+@implementation PriorityQueue
+- (instancetype)init { self = [super init]; self.waiting = [MutableArray array]; self.row = [MutableArray array]; self.tree = [MutableArray array]; return self; }
+- (void)addObject:(Integer)x { [self.waiting addObject:x]; }
+- (UInteger)count { return self.waiting.count + self.row.count + self.live; }
+- (void)up:(Integer)x from:(UInteger)start
 {
     UInteger i = start;
-    while (i > 0) {
-        UInteger p = (i - 1) / 4;
-        if (h[p] >= x) { break; }
-        h[i] = h[p];
-        i = p;
-    }
-    h[i] = x;
+    while (i > 0) { UInteger p = (i - 1) / 4; if (self.tree[p] >= x) { break; } self.tree[i] = self.tree[p]; i = p; }
+    self.tree[i] = x;
 }
-+ (void)fill:(Integer *)h count:(UInteger)n live:(UInteger)live with:(Integer)x
+- (void)fill:(Integer)x
 {
-    UInteger i = 0;
-    UInteger c = 1;
-    while (c + 3 < live) {
-        UInteger a = h[c + 1] > h[c] ? c + 1 : c;
-        UInteger b = h[c + 3] > h[c + 2] ? c + 3 : c + 2;
-        UInteger m = h[b] > h[a] ? b : a;
-        h[i] = h[m];
-        i = m;
-        c = 4 * i + 1;
+    UInteger i = 0; UInteger c = 1; UInteger n = self.live;
+    while (c < n) {
+        UInteger m = c; UInteger end = c + 4 < n ? c + 4 : n;
+        for (UInteger k = c + 1; k < end; k++) { if (self.tree[k] > self.tree[m]) { m = k; } }
+        self.tree[i] = self.tree[m]; i = m; c = 4 * i + 1;
     }
-    if (c < live) {
-        UInteger m = c;
-        for (UInteger k = c + 1; k < live; k++) { if (h[k] > h[m]) { m = k; } }
-        h[i] = h[m];
-        i = m;
+    [self up:x from:i];
+}
+- (void)settle
+{
+    UInteger many = self.waiting.count;
+    if (many >= 32 && 4 * many >= self.row.count) {
+        MutableArray<Integer> *all = [MutableArray arrayWithCapacity:many + self.row.count]; [all addObjectsFromArray:self.waiting];
+        [all sort];
+        if (self.row.count > 0) {
+            // two rows in order become one
+            MutableArray<Integer> *both = [MutableArray arrayWithCapacity:many + self.row.count]; UInteger i = 0; UInteger j = 0; UInteger n = self.row.count;
+            while (i < many && j < n) { if (all[i] < self.row[j]) { [both addObject:all[i]]; i += 1; } else { [both addObject:self.row[j]]; j += 1; } }
+            while (i < many) { [both addObject:all[i]]; i += 1; }
+            while (j < n) { [both addObject:self.row[j]]; j += 1; }
+            self.row = both;
+        } else { self.row = all; }
+    } else {
+        for (Integer x in self.waiting) {
+            UInteger k = self.live; if (self.tree.count == k) { [self.tree addObject:x]; }
+            self.live = k + 1; [self up:x from:k];
+        }
     }
-    [Heap up:h count:n from:i with:x];
+    [self.waiting removeAllObjects];
+}
+- (Integer)removeFirst
+{
+    if (self.waiting.count > 0) { [self settle]; }
+    UInteger n = self.row.count;
+    if (self.live == 0) { Integer x = self.row[n - 1]; [self.row removeLastObject]; return x; }
+    Integer top = self.tree[0];
+    if (n > 0) { Integer x = self.row[n - 1]; if (x >= top) { [self.row removeLastObject]; return x; } }
+    self.live -= 1;
+    if (self.live > 0) { [self fill:self.tree[self.live]]; }
+    return top;
 }
 @end
 int main(void)
 {
-    UInteger n = 1000000;
-    MutableArray<Integer> *h = [MutableArray arrayWithLength:n];
-    Integer st = 42;
-    for (UInteger i = 0; i < n; i++) {
-        st = (st * 1103515245 + 12345) & 2147483647;
-        [Heap up:h count:n from:i with:st];
+    @autoreleasepool {
+        PriorityQueue *h = [[PriorityQueue alloc] init];
+        Integer st = 42;
+        for (int i = 0; i < 1000000; i++) { st = (st * 1103515245 + 12345) & 2147483647; [h addObject:st]; }
+        Integer prev = 9223372036854775807;
+        Integer chk = 0;
+        for (int i = 0; i < 1000000; i++) {
+            Integer x = [h removeFirst];
+            if (x > prev) { return 2; }
+            prev = x;
+            chk = (chk * 31 + x) & 2147483647;
+        }
+        Log(@"%zd", chk);
     }
-    Integer prev = 9223372036854775807;
-    Integer chk = 0;
-    for (UInteger live = n; live > 0; live--) {
-        Integer x = h[0];
-        if (x > prev) { return 2; }
-        prev = x;
-        chk = (chk * 31 + x) & 2147483647;
-        if (live > 1) { [Heap fill:h count:n live:live - 1 with:h[live - 1]]; }
-    }
-    Log(@"%zd", chk);
     return 0;
 }
