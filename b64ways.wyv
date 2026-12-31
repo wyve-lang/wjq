@@ -1,0 +1,91 @@
+@interface B
++ (UInt32)sextet:(UInt32)c;
++ (Byte)letter:(UInt32)six;
+@bounds(t: m, a: n)
++ (UInt32)now:(const Byte *restrict)t count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n groups:(UInteger)g;
+@bounds(t: m, s: k)
++ (UInt32)map:(const Byte *restrict)t count:(UInteger)m to:(Byte *restrict)s count:(UInteger)k;
+@bounds(s: m, a: n)
++ (void)pack:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n groups:(UInteger)g;
+@bounds(s: m, a: n)
++ (void)words:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n pairs:(UInteger)g;
+@bounds(a: n, t: m)
++ (void)encode:(const Byte *restrict)a count:(UInteger)n to:(Byte *restrict)t count:(UInteger)m groups:(UInteger)g;
+@bounds(a: n, s: m)
++ (void)split:(const Byte *restrict)a count:(UInteger)n to:(Byte *restrict)s count:(UInteger)m pairs:(UInteger)g;
+@bounds(s: m, t: k)
++ (void)letters:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)t count:(UInteger)k;
+@end
+@implementation B
++ (UInt32)sextet:(UInt32)c { UInt32 six = 255; six = c >= 65 && c <= 90 ? c - 65 : six; six = c >= 97 && c <= 122 ? c - 71 : six; six = c >= 48 && c <= 57 ? c + 4 : six; six = c == 43 ? 62 : six; return c == 47 ? 63 : six; }
++ (Byte)letter:(UInt32)six { UInt32 v = six & 63; UInt32 up = v < 26 ? 65 : 71; up = v > 51 ? 252 : up; up = v == 62 ? 237 : up; up = v == 63 ? 240 : up; return (Byte)((v + up) & 255); }
++ (UInt32)now:(const Byte *restrict)t count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n groups:(UInteger)g
+{
+    UInt32 all = 0; if (g > n / 3 || g > m / 4) { return 255; }
+    for (UInteger i = 0; i < g; i++) {
+        UInt32 p = [B sextet:t[4 * i]]; UInt32 q = [B sextet:t[4 * i + 1]]; UInt32 r = [B sextet:t[4 * i + 2]]; UInt32 s = [B sextet:t[4 * i + 3]]; all |= p | q | r | s;
+        a[3 * i] = (Byte)((p << 2 | q >> 4) & 255); a[3 * i + 1] = (Byte)((q << 4 | r >> 2) & 255); a[3 * i + 2] = (Byte)((r << 6 | s) & 255);
+    }
+    return all;
+}
++ (UInt32)map:(const Byte *restrict)t count:(UInteger)m to:(Byte *restrict)s count:(UInteger)k
+{
+    if (m != k) { return 255; } UInt32 all = 0; for (UInteger i = 0; i < m; i++) { Byte v = (Byte)([B sextet:t[i]] & 255); s[i] = v; all |= v; } return all;
+}
++ (void)pack:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n groups:(UInteger)g
+{
+    if (g > n / 3 || g > m / 4) { return; }
+    for (UInteger i = 0; i < g; i++) { UInt32 p = s[4 * i]; UInt32 q = s[4 * i + 1]; UInt32 r = s[4 * i + 2]; UInt32 u = s[4 * i + 3]; a[3 * i] = (Byte)((p << 2 | q >> 4) & 255); a[3 * i + 1] = (Byte)((q << 4 | r >> 2) & 255); a[3 * i + 2] = (Byte)((r << 6 | u) & 255); }
+}
+// eight at a time, in one number
++ (void)words:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)a count:(UInteger)n pairs:(UInteger)g
+{
+    if (g > n / 6 || g > m / 8) { return; }
+    for (UInteger i = 0; i < g; i++) {
+        UInt64 w = (UInt64)s[8 * i + 7] | (UInt64)s[8 * i + 6] << 8 | (UInt64)s[8 * i + 5] << 16 | (UInt64)s[8 * i + 4] << 24 | (UInt64)s[8 * i + 3] << 32 | (UInt64)s[8 * i + 2] << 40 | (UInt64)s[8 * i + 1] << 48 | (UInt64)s[8 * i] << 56;
+        w = (w & 0x003F003F003F003F) | (w & 0x3F003F003F003F00) >> 2; w = (w & 0x00000FFF00000FFF) | (w & 0x0FFF00000FFF0000) >> 4; w = (w & 0x0000000000FFFFFF) | (w & 0x00FFFFFF00000000) >> 8;
+        a[6 * i] = (Byte)(w >> 40 & 255); a[6 * i + 1] = (Byte)(w >> 32 & 255); a[6 * i + 2] = (Byte)(w >> 24 & 255); a[6 * i + 3] = (Byte)(w >> 16 & 255); a[6 * i + 4] = (Byte)(w >> 8 & 255); a[6 * i + 5] = (Byte)(w & 255);
+    }
+}
++ (void)encode:(const Byte *restrict)a count:(UInteger)n to:(Byte *restrict)t count:(UInteger)m groups:(UInteger)g
+{
+    if (g > n / 3 || g > m / 4) { return; }
+    for (UInteger i = 0; i < g; i++) { UInt32 x = a[3 * i]; UInt32 y = a[3 * i + 1]; UInt32 z = a[3 * i + 2]; t[4 * i] = [B letter:x >> 2]; t[4 * i + 1] = [B letter:(x & 3) << 4 | y >> 4]; t[4 * i + 2] = [B letter:(y & 15) << 2 | z >> 6]; t[4 * i + 3] = [B letter:z & 63]; }
+}
++ (void)split:(const Byte *restrict)a count:(UInteger)n to:(Byte *restrict)s count:(UInteger)m pairs:(UInteger)g
+{
+    if (g > n / 6 || g > m / 8) { return; }
+    for (UInteger i = 0; i < g; i++) {
+        UInt64 w = (UInt64)a[6 * i + 5] | (UInt64)a[6 * i + 4] << 8 | (UInt64)a[6 * i + 3] << 16 | (UInt64)a[6 * i + 2] << 24 | (UInt64)a[6 * i + 1] << 32 | (UInt64)a[6 * i] << 40;
+        w = (w & 0xFFFFFF) | (w & 0xFFFFFF000000) << 8; w = (w & 0x00000FFF00000FFF) | (w & 0x00FFF00000FFF000) << 4; w = (w & 0x003F003F003F003F) | (w & 0x0FC00FC00FC00FC0) << 2;
+        s[8 * i] = (Byte)(w >> 56 & 255); s[8 * i + 1] = (Byte)(w >> 48 & 255); s[8 * i + 2] = (Byte)(w >> 40 & 255); s[8 * i + 3] = (Byte)(w >> 32 & 255); s[8 * i + 4] = (Byte)(w >> 24 & 255); s[8 * i + 5] = (Byte)(w >> 16 & 255); s[8 * i + 6] = (Byte)(w >> 8 & 255); s[8 * i + 7] = (Byte)(w & 255);
+    }
+}
++ (void)letters:(const Byte *restrict)s count:(UInteger)m to:(Byte *restrict)t count:(UInteger)k { if (m != k) { return; } for (UInteger i = 0; i < m; i++) { t[i] = [B letter:s[i]]; } }
+@end
+int main(void)
+{
+    Byte raw[3072]; Byte text[4096]; Byte six[4096]; Byte back[3072]; UInt64 sum = 0; UInt32 bad = 0;
+    for (UInteger i = 0; i < 3072; i++) { raw[i] = (Byte)((i * 7919 + i / 5) & 255); }
+    [B encode:raw count:3072 to:text count:4096 groups:1024];
+    double best[6] = {1e9, 1e9, 1e9, 1e9, 1e9, 1e9};
+    for (int r = 0; r < 9; r++) {
+        for (int w = 0; w < 5; w++) {
+            Date *t0 = [Date date];
+            for (int k = 0; k < 10000; k++) {
+                raw[(UInteger)k % 3072] = (Byte)(k & 255);
+                if (w == 0) { [B encode:raw count:3072 to:text count:4096 groups:1024]; }
+                if (w == 1) { [B split:raw count:3072 to:six count:4096 pairs:512]; [B letters:six count:4096 to:text count:4096]; }
+                if (w == 2) { bad |= [B now:text count:4096 to:back count:3072 groups:1024]; }
+                if (w == 3) { bad |= [B map:text count:4096 to:six count:4096]; [B pack:six count:4096 to:back count:3072 groups:1024]; }
+                if (w == 4) { bad |= [B map:text count:4096 to:six count:4096]; [B words:six count:4096 to:back count:3072 pairs:512]; }
+                sum += (UInt64)text[(UInteger)k % 4096] + (UInt64)back[(UInteger)k % 3072];
+            }
+            double t = [[Date date] timeIntervalSinceDate:t0] * 1000.0; if (t < best[w]) { best[w] = t; }
+            if (w >= 1) { [B now:text count:4096 to:back count:3072 groups:1024]; }
+        }
+        BOOL same = YES; if (r == 0) { [B split:raw count:3072 to:six count:4096 pairs:512]; [B letters:six count:4096 to:text count:4096]; [B map:text count:4096 to:six count:4096]; [B words:six count:4096 to:back count:3072 pairs:512]; for (UInteger i = 0; i < 3072; i++) { if (raw[i] != back[i]) { same = NO; } } Log(@"round trip %@", same ? @"same" : @"WRONG"); }
+    }
+    Log(@"30 MB, ms: encode now %.2f, split+letters %.2f | decode now %.2f, map+pack %.2f, map+words %.2f  (%llu %u)", best[0], best[1], best[2], best[3], best[4], sum, bad);
+    return 0;
+}
