@@ -1,6 +1,6 @@
 import os,subprocess,sys,time
 os.makedirs('out',exist_ok=True); W=sys.argv[1]; E=dict(os.environ,WYVE_CPU='x86-64-v3')
-for n in ('heap','quicksort','sort','nbody','collatz'):
+for n in ('heap','sort','churn','mapint','spectral_norm','mandelbrot'):
     subprocess.run([W,'exe','wyve/%s.wyv'%n,'-o','out/'+n],env=E,check=True); best=None
     for _ in range(11):
         a=time.perf_counter(); p=subprocess.Popen(['out/'+n],stdout=subprocess.DEVNULL); _,_,u=os.wait4(p.pid,0); w=(time.perf_counter()-a)*1e3; p.returncode=0

@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: {repository: wyve-lang/wyve, path: wyve-src, ref: 73217762822dd8b492b0e7f57af63062776441eb}
+        with: {repository: wyve-lang/wyve, path: wyve-src, ref: 6e7b6dfe52f1eb1e74164a00cfd6c8364e1538bc}
       - run: |
           grep -m1 'model name' /proc/cpuinfo
           curl -sSfL --retry 3 -o w.tar.xz https://github.com/wyve-lang/wyve/releases/download/v0.8.0/wyvec-linux-x86_64.tar.xz
