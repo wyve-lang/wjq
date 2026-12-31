@@ -21,6 +21,10 @@ jobs:
           get yetone/ichor/releases/download/v0.14.0/ichor-0.14.0-linux-x64 ic f4074453c3f7591be601fe46b36b55308c18a8b7abd00b2c92cc2565cbb8b920
           mkdir gt; tar xf w.tar.xz; tar xf g.tar.gz -C gt; find gt -maxdepth 3 | head; chmod +x ic; mkdir -p ichor/build; cp ic ichor/build/ichor
           echo "GRACE=$(find "$PWD/gt" -name grace -type f | head -1)" >> "$GITHUB_ENV"
-      - run: |
+      - shell: bash {0}
+        run: |
           wyvec-linux-x86_64/wyvec --version; "$GRACE" --version || true; ichor/build/ichor --version || true
-          python3 race17.py wyvec-linux-x86_64/wyvec "$GRACE" ichor/build/ichor grace ichor 9
+          cp ov.txt ov.grace; cp ov.txt ov.ichor   # what does 9223372036854775807 + 1 do?
+          for f in "" --checked-arith; do "$GRACE" build ov.grace --release $f -o ov && { ./ov; echo "OVERFLOW grace [$f] status $?"; }; done
+          ichor/build/ichor build --release ov.ichor -o ovi && { ./ovi; echo "OVERFLOW ichor status $?"; }
+          python3 race17.py wyvec-linux-x86_64/wyvec "$GRACE" ichor/build/ichor grace ichor 7

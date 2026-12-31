@@ -13,7 +13,7 @@ T=[('sieve_50m',g('sieve_50m'),c('sieve_50m'),'72619546875435'),('heap',s('heap'
 ('mandelbrot',p('mandelbrot'),c('mandelbrot'),'329048732'),('tail_lcg',g('tail_lcg'),c('tailcall'),'1042931114'),('nbody',g('nbody'),c('nbody'),'-33815829')]
 os.makedirs('/tmp/grace_std_bench',exist_ok=True)
 open('/tmp/grace_std_bench/payload.json','w').write('['+','.join('{"id":%d,"name":"user_%d","score":%d,"active":%s,"tags":["a","b"]}'%(i,i,i*37%10000,'true' if i%2==0 else 'false') for i in range(100000))+']')
-here=os.getcwd(); L=['wyve','grace','ichor']; W={}; J={}
+here=os.getcwd(); L=['wyve','grace+chk','grace','ichor']; W={}; J={}
 def build(cmd,cwd,o):
     q=subprocess.run(cmd,cwd=cwd,capture_output=True,text=True)
     if q.returncode or not os.path.exists(o): print('NO BUILD',cmd[1:4],(q.stdout+q.stderr)[-500:],flush=True); return None
@@ -24,17 +24,17 @@ def once(o):
 print(f"{'':14}"+''.join(f'{l:>11}' for l in L)+'   best    (wall ms; ! wrong answer)',flush=True)
 for n,gs,is_,want in T:
     o={l:f'{here}/out/{n}-{l}' for l in L}
-    B={'wyve':build([WY,'exe',f'wyve/{n}.wyv','-o',o['wyve']],here,o['wyve']),'grace':build([GR,'build',gs,'--release','-o',o['grace']],G,o['grace']),'ichor':build([IC,'build','--release',is_,'-o',o['ichor']],I,o['ichor'])}
+    B={'wyve':build([WY,'exe',f'wyve/{n}.wyv','-o',o['wyve']],here,o['wyve']),'grace':build([GR,'build',gs,'--release','-o',o['grace']],G,o['grace']),'grace+chk':build([GR,'build',gs,'--release','--checked-arith','-o',o['grace+chk']],G,o['grace+chk']),'ichor':build([IC,'build','--release',is_,'-o',o['ichor']],I,o['ichor'])}
     m={l:[] for l in L}; cpu={l:[] for l in L}; ok={}
     for r in range(R+1):
         q=[l for l in L if B[l]]; random.Random(f'{n}{r}').shuffle(q)
         for l in q:
-            w,u,a,x=once(B[l]); w_=want if not(n=='nbody' and l=='grace') else '-338158298'
+            w,u,a,x=once(B[l]); w_=want if not(n=='nbody' and l[:5]=='grace') else '-338158298'
             ok[l]=ok.get(l,True) and a==w_
             if not ok[l] and r==0: print('  answer',n,l,repr(a[:80]),'status',x)
             if r: m[l].append(w); cpu[l].append(u)
     J[n]={l:dict(ms=st.median(m[l]),cpu=st.median(cpu[l]),ok=ok[l]) for l in L if m[l]}
     good={l:v['ms'] for l,v in J[n].items() if v['ok']}; b=min(good,key=good.get) if good else '-'; W[b]=W.get(b,0)+1
     print(f'{n:14}'+''.join(f"{(('%.2f'%J[n][l]['ms'])+('' if J[n][l]['ok'] else '!')) if l in J[n] else '-':>11}" for l in L)+f'   {b}   cpu '+' '.join('%.1f'%J[n][l]['cpu'] if l in J[n] else '-' for l in L),flush=True)
-full=[n for n in J if len(J[n])==3 and all(v['ok'] for v in J[n].values())]
+full=[n for n in J if len(J[n])==4 and all(v['ok'] for v in J[n].values())]
 print('geomean of',len(full),{l:round(math.exp(sum(math.log(J[n][l]['ms']) for n in full)/len(full)),2) for l in L} if full else ''); print('wins',W); print('JSON17 '+json.dumps(J))
