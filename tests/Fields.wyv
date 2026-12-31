@@ -1,0 +1,145 @@
+// Filters that ask for some fields only or give an input on as it is, and inputs that are odd, broken, long, or cut where a piece ends
+
+#import "Dice.wyv"
+
+static String *const fieldFilters[] = {
+    @".id", @".a.b", @".id,.a", @"{id,a}", @".a // .b", @".[\"}x\"]", @".[\"\"]", @".\"é\"", @"[.a[]?]", @"select(.id==1)|.a",
+    @"if .a then .b else .id end", @"def f: .id; f,(.a|f?)", @"def f: .a; .b|f?", @".o|.id?", @"(.a|type),(.b|type)", @".a as $x|[$x,.b]", @".a==.b",
+    @"[.id,.a,.b,.o,.i,.ab,.ba,.[\"\"],.[\"é\"],.zz]", @".a|=1", @".", @".id=2", @"to_entries", @"[.a,.b]|length", @"first(.a,.b)", @"path(.a)",
+    @"(.a,.b)|tostring", @"[.id,.id]|add", @"try .a.b catch .", @"reduce .a as $x (0;.+1)", @"[limit(1;.a,.b)]", @"del(.a)", @"keys?", @".a?,.b?",
+    @"label $f|.a,break $f", @"[.[]?|.id?]", @".[]|.id?", @".[]?.a?", @"select(.id!=5)", @"select(.id)", @"select(.a|not)",
+    @"if .id then . else .a end", @"., .id", @"(.id,.)", @".b // .", @"def f(g): select(g==1); f(.id)", @"select(.id==1,.a==1)", @". as $x|.id",
+    @"first(.)", @"limit(1;.)", @"label $f|.,break $f"};
+
+// One value each, as it is written
+static String *const rawValues[] = {
+    @"0", @"-0", @"00", @"01", @"-01", @"1.0", @"1.10", @"0.1", @"0.00001", @"0.0001", @"1.00001", @"12.123456", @"1e3", @"1E3", @"1.5e-7",
+    @"123456789012345", @"1234567890123456", @"12345678901234567890", @"0.1234567890123456", @"-1.5", @".5", @"1.", @"\"\"", @"\"\\/\"",
+    @"\"\\u0041\"", @"\"\\u00e9\"", @"\"\\n\\t\\b\\f\\r\"", @"\"é\"", @"\"☆\"", @"\"\\\"\"", @"[]", @"{}", @"[ ]", @"[[],{}]", @"{\"a\":1,\"a\":2}",
+    @"{\"a\":1,\"b\":2,\"a\":3}", @"{\"ab\":1,\"ba\":2,\"aa\":3,\"bb\":4}", @"{\"x\":{\"k\":1,\"k\":2}}", @"nan", @"NaN", @"true", @"[1,2, 3]",
+    @"[1.50]", @"{\"\":1,\"\":2}",
+    @"{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22}",
+    @"{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k0\":22,\"k1\":23}"};
+
+static String *const oddInputs[] = {
+    @"{\"id\":1,\"id\":2,\"o\":{\"id\":3},\"o\":{\"id\":4}}", @"{\"\\u0069d\":5,\"o\":{\"i\\u0064\":6}}", @"{\"z\":[1,,2],\"id\":1}",
+    @"{\"z\":\"\\q\",\"id\":1}", @"{\"z\":01x,\"id\":1}", @"{\"z\":nul,\"id\":1}", @"", @"  \n ", @"{\"id\":nan,\"z\":NaN}",
+    @"{\"id\":\"\\ud800\",\"z\":\"\\udc00\"}", @"{\"z\":[1},\"id\":1}", @"{\"z\" 1,\"id\":2}", @"1 \"a\" null [1] {\"id\":3}"};
+
+// Several files: how, and which filter
+static String *const fileOptions[] = {
+    @"-c -f $i.f beside.tmp/two.json beside.tmp/lines.txt", @"-c -f $i.f beside.tmp/two.json beside.tmp/two.json",
+    @"-R -f $i.f beside.tmp/lines.txt beside.tmp/two.json", @"-R -f $i.f beside.tmp/lines.txt beside.tmp/two.json",
+    @"-s -f $i.f beside.tmp/two.json beside.tmp/two.json", @"-n -f $i.f beside.tmp/two.json",
+    @"-n -f $i.f beside.tmp/two.json beside.tmp/big.json beside.tmp/two.json", @"-n -f $i.f beside.tmp/two.json",
+    @"-c -f $i.f beside.tmp/two.json beside.tmp/big.json beside.tmp/two.json", @"-n -f $i.f", @"-Rs -f $i.f beside.tmp/two.json", @"-n -f $i.f",
+    @"-n -f $i.f", @"-c -f $i.f beside.tmp/big.json", @"-c -f $i.f beside.tmp/big.json", @"-c -f $i.f beside.tmp/big.json",
+    @"-n -f $i.f beside.tmp/big.json", @"-c -f $i.f beside.tmp/big.json beside.tmp/big.json"};
+static String *const fileFilters[] = {
+    @".id", @"[.,input_line_number,input_filename]", @".x", @"[.,input_line_number,input_filename]", @".x", @"input,input|.x",
+    @"[inputs|input_line_number]", @".a,(1|.x)", @"[input_line_number,input_filename,(.id? //.)]", @"input_filename", @".x", @"input.x", @"[inputs]",
+    @"[.id,(input|.id)]", @"input|.id", @"first(inputs)|.id", @"reduce inputs as $x (0;.+$x.id)", @"def f: input; [.id,(f|.id)]"};
+
+@interface Fields : Object
+@property (strong) Dice *dice;
+- (String *)times:(int)n of:(String *)s;
+- (String *)value:(int)deep;
+- (String *)object:(int)most deep:(int)deep;
+- (Case)fields;
+/// The case with the number `n`, of 1428
+- (Case)raw:(int)n;
+- (String *)row:(int)i;
+- (String *)rows:(int)n between:(String *)s;
+- (String *)input:(int)n;
+/// Of 482
+- (Case)pieces:(int)n;
+@end
+@implementation Fields
+- (String *)times:(int)n of:(String *)s
+{
+    MutableString *out = [MutableString string]; for (int i = 0; i < n; i++) { [out appendString:s]; } return [out copy];
+}
+- (String *)value:(int)deep
+{
+    Dice *d = self.dice; int k = [d below:100];
+    if (deep < 3 && k < 18) { return [self object:6 deep:deep]; }
+    if (deep < 3 && k < 30) { MutableArray<String *> *all = [MutableArray array]; int n = [d below:5]; for (int i = 0; i < n; i++) { [all addObject:[self value:deep + 1]]; } return [String stringWithFormat:@"[%@]", [all componentsJoinedByString:@", "]]; }
+    return [d of:@"null~true~false~0~1~-3~2.5~1e+20~123456789012345678~\"\"~\"x\"~\"a\\\"b\"~\"é☆\"~\"\\u00e9\\u2606\"~\"\\\\\"~\"}\"~\",\"~\"\\n\""];
+}
+- (String *)object:(int)most deep:(int)deep
+{
+    Dice *d = self.dice; String *s = [d of:@"~ ~\n~\t "]; MutableArray<String *> *all = [MutableArray array]; int n = [d below:most];
+    for (int i = 0; i < n; i++) {
+        String *k = [d of:@"id~a~b~}x~~é~\\u00e9~long key with spaces~i~ab~ba~o~\\\"q~\\u0069d~\\u0061"];
+        [all addObject:[String stringWithFormat:@"\"%@\"%@:%@%@", k, s, s, [self value:deep + 1]]];
+    }
+    // a key that comes twice
+    if (n > 0 && [d below:10] < 3) { String *again = all[(UInteger)[d below:n]]; [all addObject:again]; }
+    return [String stringWithFormat:@"{%@%@%@}", s, [all componentsJoinedByString:[@"," stringByAppendingString:s]], s];
+}
+- (Case)fields
+{
+    Dice *d = self.dice; MutableArray<String *> *rows = [MutableArray array];
+    for (int i = 0; i < 120; i++) { [rows addObject:[d oneIn:5] ? [self value:0] : [self object:8 deep:0]]; }
+    return (Case){@"-c", fieldFilters[[d below:50]], [rows componentsJoinedByString:@"\n"]};
+}
+- (Case)raw:(int)n
+{
+    int k = n % 51, how = n / 51 % 7, f = n / 51 / 7 % 4; String *r = @"";
+    if (k < 46) { r = rawValues[k]; }
+    else if (k == 46) { r = [String stringWithFormat:@"\"%c\"", 127]; }
+    else if (k == 47) { r = [String stringWithFormat:@"\"%@\"", [self times:300 of:@"x"]]; }
+    else {
+        // many keys, some of them twice in the last one
+        MutableArray<String *> *all = [MutableArray array]; int many = k == 48 ? 23 : k == 49 ? 30 : 24;
+        for (int i = 0; i < many; i++) { [all addObject:[String stringWithFormat:@"\"k%d\":%d", k > 49 ? i % 22 : i, i]]; }
+        r = [String stringWithFormat:@"{%@}", [all componentsJoinedByString:@","]];
+    }
+    Array<String *> *hows = [@"-c~-cS~-ca~~-r~-cj~-c -e" componentsSeparatedByString:@"~"]; Array<String *> *all = [@"select(.id!=5)~.~select(.id)~.,.id" componentsSeparatedByString:@"~"];
+    return (Case){hows[how], all[f], [String stringWithFormat:@"{\"id\":1,\"v\":%@}\n{\"id\":2}\n%@\n{\"id\":7,\"w\":[1,\"a\"]}", r, r]};
+}
+- (String *)row:(int)i
+{
+    String *n = [self times:i % 7 of:i % 2 == 0 ? @"é☆" : @"\\u00e9\\u2606"]; String *t = [self times:i % 3 of:@"a\\\"\\\\\\n"];
+    return [String stringWithFormat:@"{\"id\": %d, \"n\": \"%@\", \"o\": {\"id\": %d, \"x\": [1, {\"id\": 3}]}, \"t\": \"%@\", \"id2\": %d.%d}", i, n, -i, t, i / 2, i % 2 * 5];
+}
+- (String *)rows:(int)n between:(String *)s
+{
+    MutableArray<String *> *all = [MutableArray array]; for (int i = 0; i < n; i++) { [all addObject:[self row:i]]; } return [all componentsJoinedByString:s];
+}
+- (String *)input:(int)n
+{
+    if (n < 13) { MutableString *out = [MutableString string]; [out appendString:oddInputs[n]]; return [out copy]; }
+    String *t = @"";
+    switch (n - 13) {
+        case 0: t = [self rows:6000 between:@"\n"]; break;
+        case 1: t = [self rows:6000 between:@""]; break;
+        case 2: { String *all = [self rows:4000 between:@"\n"]; String *made = [all stringByReplacingOccurrencesOfString:@", " withString:@",\n  "]; t = made; break; }
+        case 3: t = [String stringWithFormat:@"[%@]", [self rows:6000 between:@","]]; break;
+        case 4: { MutableString *out = [MutableString string]; for (int i = 0; i < 90000; i++) { [out appendFormat:@"%d ", i * 7919]; } t = [out copy]; break; }
+        case 5: t = [[self times:262140 of:@" "] stringByAppendingString:@"123456789 5"]; break;
+        case 6: t = [String stringWithFormat:@"1%@2", [self times:700000 of:@" "]]; break;
+        case 7: t = [[self times:262142 of:@" "] stringByAppendingString:@"true false"]; break;
+        case 8: t = [[self times:262130 of:@" "] stringByAppendingString:@"\"abc☆☆☆☆☆☆☆def\" 1"]; break;
+        case 9: t = [[self rows:6000 between:@"\n"] stringByAppendingString:@"\n{\"id\":1,}\n"]; break;
+        case 10: t = [@"{\"id\":1}\n{bad}\n" stringByAppendingString:[self rows:3000 between:@"\n"]]; break;
+        case 11: t = [[self rows:6000 between:@"\n"] stringByAppendingString:@"\n{\"id\":[1,2"]; break;
+        case 12: t = [[self rows:6000 between:@"\n"] stringByAppendingString:@"\n\"abc"]; break;
+        // with the mark that some programs put before a text
+        case 13: t = [String stringWithFormat:@"%c%c%c%@", 239, 187, 191, [self rows:2000 between:@"\n"]]; break;
+        case 14: t = [String stringWithFormat:@"{\"id\":1,\"z\":\"a%cb\"}\n{\"id\":2}", 1]; break;
+        default: t = [String stringWithFormat:@"{\"z\":%@%@,\"id\":1}", [self times:300 of:@"["], [self times:300 of:@"]"]]; break;
+    }
+    return t;
+}
+- (Case)pieces:(int)n
+{
+    if (n % 482 >= 16 * (13 + 16)) {
+        int k = (n % 482 - 16 * (13 + 16)) % 18;
+        BOOL there = [@"{\"id\":1}\n2\n\n3 \"x\"" writeToFile:@"beside.tmp/two.json"] && [@"a\nb\n\nc" writeToFile:@"beside.tmp/lines.txt"] && [[self rows:6000 between:@"\n"] writeToFile:@"beside.tmp/big.json"];
+        return (Case){fileOptions[k], there ? fileFilters[k] : @"no file", @"5 6\n7"};
+    }
+    Array<String *> *all = [@".id~.~.o.id?~.o.x[1].id?~select(.id==2)~length~.id?,.n?~input_line_number" componentsSeparatedByString:@"~"];
+    return (Case){n % 2 == 0 ? @"-c" : @"-c -f $i.f $i.i", all[n / 2 % 8], [self input:n % 482 / 16]};
+}
+@end

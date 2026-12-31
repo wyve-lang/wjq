@@ -35,11 +35,12 @@ On Linux, `--static` puts the C library into the program. It starts sooner then,
 ## Test
 
 ```
-python3 tests/compare.py                     # small filters, against the jq that is installed
-python3 tests/compare.py tests/errors.txt    # what is said when something is wrong
+wyvec exe tests/beside.wyv -o beside         # holds wjq against the jq that is installed; without anything it says what it can do
+./beside ./wjq tests/filters.txt 1 80        # small filters
+./beside ./wjq tests/errors.txt 1 207        # what is said when something is wrong
 python3 tests/suite.py ./wjq                 # jq's own tests
-python3 tests/pieces.py ./wjq                # large, broken and odd input
-python3 tests/fields.py ./wjq                # some fields of random input, and odd spellings
+./beside ./wjq pieces 1 482                  # large, broken and odd input
+./beside ./wjq fields 1 300                  # some fields of random input
 python3 tests/rows.py ./wjq 1 500            # filters on a few keys over many lines, odd and broken ones among them
 python3 tests/stream.py ./wjq 1 500          # `.[] | f` over random arrays, whole and broken
 python3 tests/steps.py ./wjq 1 500           # random arithmetic over arrays

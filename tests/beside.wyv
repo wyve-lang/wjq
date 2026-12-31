@@ -21,11 +21,16 @@
 //     ./beside ./wjq letters 1 400       bytes that are no letters, in files, pipes and arguments, short and over the edge of a piece
 //                                        (where a letter is cut short by `\n` at the end of a string, jq drops the newline too, and wjq keeps it)
 //     ./beside ./wjq lines 1 400         which file and line an error names, over several files
+//     ./beside ./wjq fields 1 300        filters that look at some fields only, over rows with odd keys and values
+//     ./beside ./wjq raw 1 1428          one value after the other, given on as it is written
+//     ./beside ./wjq pieces 1 482        inputs that are odd, broken, long, or cut where a piece ends, and several files
+//     ./beside ./wjq tests/filters.txt 1 80, or tests/errors.txt 1 207: the filters in a file, one in each line
 #import "Dice.wyv"
 #import "Steps.wyv"
 #import "Objects.wyv"
 #import "Updates.wyv"
 #import "Letters.wyv"
+#import "Fields.wyv"
 
 @interface C : CLibrary
 @symbol("system")
@@ -93,6 +98,14 @@ static String *const groupFilters[] = {
     if ([kind isEqualToString:@"stream"]) { return [o stream]; }
     if ([kind isEqualToString:@"asks"]) { return [o asks]; }
     if ([kind isEqualToString:@"owned"]) { Updates *u = [Updates new]; u.dice = self.dice; u.calls = [MutableArray array]; return [u owned]; }
+    Fields *w = [Fields new]; w.dice = self.dice;
+    if ([kind isEqualToString:@"fields"]) { return [w fields]; }
+    if ([kind isEqualToString:@"raw"]) { return [w raw:self.number]; }
+    if ([kind isEqualToString:@"pieces"]) { return [w pieces:self.number]; }
+    if ([kind hasSuffix:@".txt"]) {
+        Result<String *> *file = [String stringWithContentsOfFile:kind]; if (!file.ok) { return (Case){@"-c", @"no such file", @"null"}; }
+        Array<String *> *all = [file.value componentsSeparatedByString:@"\n"]; return (Case){@"-c", all[(UInteger)self.number % all.count], @"null"};
+    }
     Letters *l = [Letters new]; l.dice = self.dice;
     if ([kind isEqualToString:@"letters"]) { return [l letters]; }
     if ([kind isEqualToString:@"lines"]) { return [l lines]; }
@@ -322,7 +335,7 @@ static String *const groupFilters[] = {
 
 int main(void)
 {
-    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays|steps|loops|gathers|rows|stream|asks|owned|letters|lines SEED N"); return 2; }
+    if ([ProcessInfo argumentCount] < 5) { Log(@"beside WJQ shapes|contains|turns|branches|groups|keys|orders|doubles|arrays|steps|loops|gathers|rows|stream|asks|owned|letters|lines|fields|raw|pieces|FILE.txt SEED N"); return 2; }
     String *kind = [ProcessInfo argumentAtIndex:2]; int n = [[ProcessInfo argumentAtIndex:4] intValue];
     Made *made = [Made new]; made.dice = [Dice new]; made.dice.state = (UInt64)[[ProcessInfo argumentAtIndex:3] intValue] * 7919 + 88172645463325252;
     String *folder = @"beside.tmp";
@@ -350,7 +363,7 @@ int main(void)
         BOOL counts = [@[@"steps", @"loops", @"rows", @"stream", @"asks"] containsObject:kind];
         Array<String *> *said = [got[5] componentsSeparatedByString:@"\n"]; Array<String *> *also = [got[6] componentsSeparatedByString:@"\n"];
         BOOL asMany = !counts || said.count == also.count;
-        if ([kind isEqualToString:@"asks"] || [kind isEqualToString:@"lines"]) { asMany = [got[5] isEqualToString:[got[6] stringByReplacingOccurrencesOfString:@"wjq: " withString:@"jq: "]]; }
+        if ([@[@"asks", @"lines", @"fields", @"raw", @"pieces"] containsObject:kind]) { asMany = [got[5] isEqualToString:[got[6] stringByReplacingOccurrencesOfString:@"wjq: " withString:@"jq: "]]; }
         if (asMany && [got[0] isEqualToString:got[2]] && [got[1] isEqualToString:got[3]]) { same += 1; if ([got[1] isEqualToString:@"0\n"]) { results += 1; } continue; }
         wrong += 1; if (wrong > 5) { continue; }
         Log(@"%d: %@", i, got[4]);

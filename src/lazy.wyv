@@ -241,10 +241,10 @@
     while (self.filesPassed < (int)self.fileAt.count && (self.fileAt[self.filesPassed] < at || self.filesPassed == 0)) {
         int from = self.fileAt[self.filesPassed];
         self.linesAt = MAX(from, self.inputStart); self.lines = from >= self.inputStart ? 0 : self.goneLines - self.linesBefore[self.filesPassed]; self.filesPassed += 1;
-        self.pieceAt = from >= self.inputStart ? from : self.inputStart - self.goneColumns;
+        self.pieceAt = from >= self.inputStart ? from : self.inputStart - self.goneColumns; self.spans = NO;
     }
     int last = at; while (last > self.linesAt && self.bytes[last - 1] != '\n') { last -= 1; }
-    if (last > self.linesAt) { self.pieceAt = last; self.lines += [Machine lines:self.bytes from:self.linesAt to:at]; }
+    if (last > self.linesAt) { self.pieceAt = last; self.spans = NO; self.lines += [Machine lines:self.bytes from:self.linesAt to:at]; }
     self.linesAt = MAX(at, self.linesAt);
     int end = self.filesPassed < (int)self.fileAt.count ? self.fileAt[self.filesPassed] : self.inputEnd;
     // a text, an array or an object is there with its last byte, and a number with the one after it
@@ -253,10 +253,11 @@
         if (next > self.inputStart && next < end) { int first = next - 1; while (first > next - 4 && first > self.inputStart && (self.bytes[first] & 192) == 128) { first -= 1; }
             Byte b = self.bytes[first]; int size = b < 192 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4; next = MAX(next, first + size); }
         if (next > seen) { break; }
-        self.pieceAt = next; next += 4091;
+        self.pieceAt = next; next += 4091; self.spans = YES;
     }
     for (int i = at; i < MIN(end, next); i++) { if (self.bytes[i] == '\n') { return self.lines + 1; } }
-    return self.ended || end != self.inputEnd || next <= end ? self.lines : self.lines + 1;
+    // the rest of the piece is not here yet: a line that is long already will hardly end in it
+    return self.ended || self.spans || end != self.inputEnd || next <= end ? self.lines : self.lines + 1;
 }
 - (String *)place
 {
