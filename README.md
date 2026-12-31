@@ -35,21 +35,15 @@ On Linux, `--static` puts the C library into the program. It starts sooner then,
 ## Test
 
 ```
-wyvec exe tests/beside.wyv -o beside         # holds wjq against the jq that is installed; without anything it says what it can do
+wyvec exe tests/beside.wyv -o beside         # holds wjq against the jq that is installed
+for k in shapes contains turns branches groups keys orders doubles arrays steps loops gathers rows stream asks owned letters lines fields; do
+  ./beside ./wjq $k 1 300                    # random filters and input; the file says what each kind is
+done
+./beside ./wjq raw 1 1428                    # one value after the other, as it is written
+./beside ./wjq pieces 1 482                  # large, broken and odd input, and several files
 ./beside ./wjq tests/filters.txt 1 80        # small filters
 ./beside ./wjq tests/errors.txt 1 207        # what is said when something is wrong
 python3 tests/suite.py ./wjq                 # jq's own tests
-./beside ./wjq pieces 1 482                  # large, broken and odd input
-./beside ./wjq fields 1 300                  # some fields of random input
-python3 tests/rows.py ./wjq 1 500            # filters on a few keys over many lines, odd and broken ones among them
-python3 tests/stream.py ./wjq 1 500          # `.[] | f` over random arrays, whole and broken
-python3 tests/steps.py ./wjq 1 500           # random arithmetic over arrays
-python3 tests/loops.py ./wjq 1 500           # random loops, joins, texts in JSON and entries
-python3 tests/letters.py ./wjq 1 400         # bytes that are no letters
-python3 tests/gathers.py ./wjq 1 2000        # arrays in arrays, errors and `limit` in the middle of one
-wyvec exe tests/beside.wyv -o beside; for k in shapes contains turns branches groups keys orders doubles arrays; do ./beside ./wjq $k 1 500; done    # beside jq: see the file
-python3 tests/asks.py ./wjq 1 800            # `.k` and `select(.k < 5) | …` over many objects, also broken ones
-python3 tests/owned.py ./wjq                 # random filters that change objects while older states are held
 tests/race38.sh FOLDER wjq=./wjq NAME=PATH…  # on x86-64 Linux: 38 filters, against other programs
 ```
 
