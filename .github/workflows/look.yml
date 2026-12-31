@@ -1,0 +1,16 @@
+name: look-x86
+on: {push: {branches: [look-x86]}}
+permissions: {contents: read}
+jobs:
+  look:
+    strategy: {fail-fast: false, matrix: {machine: [1, 2]}}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL --retry 3 -o w.tar.xz https://github.com/wyve-lang/wyve/releases/download/v0.8.0/wyvec-linux-x86_64.tar.xz
+          echo "cb2ebe7a0b91e0c7c6e06aa19bfff603008b658a2431de58df7a1eb41a97a588  w.tar.xz" | sha256sum -c --quiet; tar xf w.tar.xz
+          sudo apt-get install -y -q linux-perf >/dev/null 2>&1 || sudo apt-get install -y -q linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1 || true; which perf || true
+          python3 look.py "$PWD/wyvec-linux-x86_64/wyvec"
