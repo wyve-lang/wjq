@@ -13,13 +13,14 @@ T("sha,sse4.1,ssse3") static void sha_blocks(uint32_t*h,const uint8_t*p,size_t n
   x=_mm_shuffle_epi32(x,0xB1); y=_mm_shuffle_epi32(y,0x1B);
   __m128i s0=_mm_alignr_epi8(x,y,8),s1=_mm_blend_epi16(y,x,0xF0);
   for(;n;n--,p+=64){
-    __m128i a0=s0,e0=s1,w[4];
-    for(int i=0;i<4;i++)w[i]=_mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(p+16*i)),turn);
-    for(int r=0;r<16;r++){
-      __m128i k=_mm_add_epi32(w[r&3],_mm_load_si128((const __m128i*)(K+4*r)));
-      s1=_mm_sha256rnds2_epu32(s1,s0,k); s0=_mm_sha256rnds2_epu32(s0,s1,_mm_shuffle_epi32(k,0x0E));
-      if(r<12){__m128i m=_mm_sha256msg1_epu32(w[r&3],w[(r+1)&3]);m=_mm_add_epi32(m,_mm_alignr_epi8(w[(r+3)&3],w[(r+2)&3],4));w[r&3]=_mm_sha256msg2_epu32(m,w[(r+3)&3]);}
-    }
+    __m128i a0=s0,e0=s1,w0,w1,w2,w3;
+#define IN(i) _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(p+16*i)),turn)
+#define FOUR(w,r) {__m128i k=_mm_add_epi32(w,_mm_load_si128((const __m128i*)(K+4*(r)))); s1=_mm_sha256rnds2_epu32(s1,s0,k); s0=_mm_sha256rnds2_epu32(s0,s1,_mm_shuffle_epi32(k,0x0E));}
+#define NEXT(a,b,c,d) a=_mm_sha256msg2_epu32(_mm_add_epi32(_mm_sha256msg1_epu32(a,b),_mm_alignr_epi8(d,c,4)),d);
+    w0=IN(0);w1=IN(1);w2=IN(2);w3=IN(3);
+    FOUR(w0,0) FOUR(w1,1) FOUR(w2,2) FOUR(w3,3)
+#define ROUND(r) NEXT(w0,w1,w2,w3) FOUR(w0,r) NEXT(w1,w2,w3,w0) FOUR(w1,r+1) NEXT(w2,w3,w0,w1) FOUR(w2,r+2) NEXT(w3,w0,w1,w2) FOUR(w3,r+3)
+    ROUND(4) ROUND(8) ROUND(12)
     s0=_mm_add_epi32(s0,a0); s1=_mm_add_epi32(s1,e0);
   }
   x=_mm_shuffle_epi32(s0,0x1B); y=_mm_shuffle_epi32(s1,0xB1);

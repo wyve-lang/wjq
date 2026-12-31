@@ -14,13 +14,14 @@ static const uint32_t K[64]={0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c
 __attribute__((target("sha2"),noinline)) static void sha_blocks(uint32_t*h,const uint8_t*p,size_t n){
   uint32x4_t a=vld1q_u32(h),e=vld1q_u32(h+4);
   for(;n;n--,p+=64){
-    uint32x4_t a0=a,e0=e,w[4];
-    for(int i=0;i<4;i++)w[i]=vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p+16*i)));
-    for(int r=0;r<16;r++){
-      uint32x4_t k=vaddq_u32(w[r&3],vld1q_u32(K+4*r)),t=a;
-      a=vsha256hq_u32(a,e,k); e=vsha256h2q_u32(e,t,k);
-      if(r<12)w[r&3]=vsha256su1q_u32(vsha256su0q_u32(w[r&3],w[(r+1)&3]),w[(r+2)&3],w[(r+3)&3]);
-    }
+    uint32x4_t a0=a,e0=e,w0,w1,w2,w3;
+#define IN(i) vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p+16*i)))
+#define FOUR(w,r) {uint32x4_t k=vaddq_u32(w,vld1q_u32(K+4*(r))),t=a; a=vsha256hq_u32(a,e,k); e=vsha256h2q_u32(e,t,k);}
+#define NEXT(a,b,c,d) a=vsha256su1q_u32(vsha256su0q_u32(a,b),c,d);
+    w0=IN(0);w1=IN(1);w2=IN(2);w3=IN(3);
+    FOUR(w0,0) FOUR(w1,1) FOUR(w2,2) FOUR(w3,3)
+#define ROUND(r) NEXT(w0,w1,w2,w3) FOUR(w0,r) NEXT(w1,w2,w3,w0) FOUR(w1,r+1) NEXT(w2,w3,w0,w1) FOUR(w2,r+2) NEXT(w3,w0,w1,w2) FOUR(w3,r+3)
+    ROUND(4) ROUND(8) ROUND(12)
     a=vaddq_u32(a,a0); e=vaddq_u32(e,e0);
   }
   vst1q_u32(h,a); vst1q_u32(h+4,e);
