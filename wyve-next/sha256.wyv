@@ -1,7 +1,0 @@
-int main(void)
-{
-    UInteger n = 67108864; MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
-    for (UInteger i = 0; i < n; i += 4096) { b[i] = (Byte)((i * 31 + 17) & 255); }
-    Data d = [Data dataWithBytes:b length:n]; Data h = [d SHA256Hash]; Log(@"%@", [h hexString]);
-    return 0;
-}

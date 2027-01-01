@@ -1,26 +1,27 @@
+@interface Picture
+@vectorize(require, width: 8)
++ (Integer)row:(Integer)size at:(double)ci by:(double)inv;
+@end
+@implementation Picture
++ (Integer)row:(Integer)size at:(double)ci by:(double)inv
+{
+    Integer total = 0;
+    for (Integer x = 0; x < size; x++) {
+        double cr = (double)x * inv - 1.5; double zr = 0.0; double zi = 0.0; Integer it = 0;
+        while (it < 200) {
+            double zr2 = zr * zr; double zi2 = zi * zi;
+            if (zr2 + zi2 > 4.0) { break; }
+            zi = 2.0 * zr * zi + ci; zr = zr2 - zi2 + cr; it += 1;
+        }
+        total += it;
+    }
+    return total;
+}
+@end
 int main(void)
 {
-    Integer size = 2000;
-    double inv = 2.0 / (double)size;
-    Integer total = 0;
-    for (Integer y = 0; y < size; y++) {
-        double ci = (double)y * inv - 1.0;
-        for (Integer x = 0; x < size; x++) {
-            double cr = (double)x * inv - 1.5;
-            double zr = 0.0;
-            double zi = 0.0;
-            Integer it = 0;
-            while (it < 200) {
-                double zr2 = zr * zr;
-                double zi2 = zi * zi;
-                if (zr2 + zi2 > 4.0) { break; }
-                zi = 2.0 * zr * zi + ci;
-                zr = zr2 - zi2 + cr;
-                it += 1;
-            }
-            total += it;
-        }
-    }
+    Integer size = 2000; double inv = 2.0 / (double)size; Integer total = 0;
+    for (Integer y = 0; y < size; y++) { total += [Picture row:size at:(double)y * inv - 1.0 by:inv]; }
     Log(@"%zd", total);
     return 0;
 }

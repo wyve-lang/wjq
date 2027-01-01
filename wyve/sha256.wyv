@@ -1,64 +1,7 @@
-@interface SHA
-@bounds(b: n)
-+ (String *)hexOf:(const Byte *)b count:(UInteger)n;
-@end
-@implementation SHA
-+ (String *)hexOf:(const Byte *)b count:(UInteger)n
-{
-    const UInt32 K[64] = {
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
-    UInt32 h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    Byte last[128];
-    UInteger whole = n / 64 * 64;
-    UInteger rest = n - whole;
-    for (UInteger i = 0; i < rest; i++) { last[i] = b[whole + i]; }
-    last[rest] = 0x80;
-    UInteger tail = rest < 56 ? 64 : 128;
-    UInteger bits = n * 8;
-    for (UInteger i = 0; i < 8; i++) { last[tail - 1 - i] = (Byte)((bits >> (8 * i)) & 255); }
-    UInt32 w[64];
-    for (UInteger at = 0; at < whole + tail; at += 64) {
-        for (UInteger i = 0; i < 16; i++) {
-            UInteger p = at + 4 * i;
-            if (at < whole) { w[i] = (UInt32)b[p] << 24 | (UInt32)b[p + 1] << 16 | (UInt32)b[p + 2] << 8 | (UInt32)b[p + 3]; }
-            else { UInteger q = p - whole; w[i] = (UInt32)last[q] << 24 | (UInt32)last[q + 1] << 16 | (UInt32)last[q + 2] << 8 | (UInt32)last[q + 3]; }
-        }
-        for (UInteger i = 16; i < 64; i++) {
-            UInt32 x = w[i - 15];
-            UInt32 y = w[i - 2];
-            UInt32 s0 = (x >> 7 | x << 25) ^ (x >> 18 | x << 14) ^ (x >> 3);
-            UInt32 s1 = (y >> 17 | y << 15) ^ (y >> 19 | y << 13) ^ (y >> 10);
-            w[i] = (UInt32)(((UInt64)w[i - 16] + (UInt64)s0 + (UInt64)w[i - 7] + (UInt64)s1) & 0xffffffff);
-        }
-        UInt32 A = h[0]; UInt32 B = h[1]; UInt32 C = h[2]; UInt32 D = h[3];
-        UInt32 E = h[4]; UInt32 F = h[5]; UInt32 G = h[6]; UInt32 I = h[7];
-        for (UInteger i = 0; i < 64; i++) {
-            UInt32 s1 = (E >> 6 | E << 26) ^ (E >> 11 | E << 21) ^ (E >> 25 | E << 7);
-            UInt32 t1 = (UInt32)(((UInt64)I + (UInt64)s1 + (UInt64)(((E & F) ^ (~E & G))) + (UInt64)K[i] + (UInt64)w[i]) & 0xffffffff);
-            UInt32 s0 = (A >> 2 | A << 30) ^ (A >> 13 | A << 19) ^ (A >> 22 | A << 10);
-            UInt32 t2 = (UInt32)(((UInt64)s0 + (UInt64)(((A & B) ^ (A & C) ^ (B & C)))) & 0xffffffff);
-            I = G; G = F; F = E; E = (UInt32)(((UInt64)D + (UInt64)t1) & 0xffffffff); D = C; C = B; B = A; A = (UInt32)(((UInt64)t1 + (UInt64)t2) & 0xffffffff);
-        }
-        h[0] = (UInt32)(((UInt64)h[0] + (UInt64)A) & 0xffffffff); h[1] = (UInt32)(((UInt64)h[1] + (UInt64)B) & 0xffffffff); h[2] = (UInt32)(((UInt64)h[2] + (UInt64)C) & 0xffffffff); h[3] = (UInt32)(((UInt64)h[3] + (UInt64)D) & 0xffffffff);
-        h[4] = (UInt32)(((UInt64)h[4] + (UInt64)E) & 0xffffffff); h[5] = (UInt32)(((UInt64)h[5] + (UInt64)F) & 0xffffffff); h[6] = (UInt32)(((UInt64)h[6] + (UInt64)G) & 0xffffffff); h[7] = (UInt32)(((UInt64)h[7] + (UInt64)I) & 0xffffffff);
-    }
-    MutableString *hex = [MutableString string];
-    for (UInteger i = 0; i < 8; i++) { [hex appendFormat:@"%08x", h[i]]; }
-    return hex;
-}
-@end
 int main(void)
 {
-    UInteger n = 67108864;
-    MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
+    UInteger n = 67108864; MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
     for (UInteger i = 0; i < n; i += 4096) { b[i] = (Byte)((i * 31 + 17) & 255); }
-    Log(@"%@", [SHA hexOf:b count:n]);
+    Data d = [Data dataWithBytes:b length:n]; Data h = [d SHA256Hash]; Log(@"%@", [h hexString]);
     return 0;
 }

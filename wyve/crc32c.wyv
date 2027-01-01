@@ -1,36 +1,7 @@
-// CRC-32C, sixteen bytes at a time from tables
-@interface CRC
-@bounds(t: size, b: n)
-+ (UInt32)of:(const Byte *)b count:(UInteger)n tables:(const UInt32 *)t size:(UInteger)size;
-@end
-@implementation CRC
-+ (UInt32)of:(const Byte *)b count:(UInteger)n tables:(const UInt32 *)t size:(UInteger)size
-{
-    UInt32 c = 0xffffffff;
-    UInteger i = 0;
-    for (; i + 16 <= n; i += 16) {
-        UInt32 x = c ^ ((UInt32)b[i] | (UInt32)b[i + 1] << 8 | (UInt32)b[i + 2] << 16 | (UInt32)b[i + 3] << 24);
-        c = t[3840 + (x & 255)] ^ t[3584 + (x >> 8 & 255)] ^ t[3328 + (x >> 16 & 255)] ^ t[3072 + (x >> 24)]
-          ^ t[2816 + (UInt32)b[i + 4]] ^ t[2560 + (UInt32)b[i + 5]] ^ t[2304 + (UInt32)b[i + 6]] ^ t[2048 + (UInt32)b[i + 7]]
-          ^ t[1792 + (UInt32)b[i + 8]] ^ t[1536 + (UInt32)b[i + 9]] ^ t[1280 + (UInt32)b[i + 10]] ^ t[1024 + (UInt32)b[i + 11]]
-          ^ t[768 + (UInt32)b[i + 12]] ^ t[512 + (UInt32)b[i + 13]] ^ t[256 + (UInt32)b[i + 14]] ^ t[(UInt32)b[i + 15]];
-    }
-    for (; i < n; i++) { c = t[(c ^ (UInt32)b[i]) & 255] ^ (c >> 8); }
-    return c ^ 0xffffffff;
-}
-@end
 int main(void)
 {
-    UInteger n = 100000000;
-    MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
+    UInteger n = 100000000; MutableArray<Byte> *b = [MutableArray arrayWithLength:n];
     for (UInteger i = 0; i < n; i += 4096) { b[i] = (Byte)((i * 19 + 7) & 255); }
-    UInt32 t[4096];
-    for (UInt32 i = 0; i < 256; i++) {
-        UInt32 c = i;
-        for (int k = 0; k < 8; k++) { c = (c & 1) == 1 ? (c >> 1) ^ 0x82f63b78 : c >> 1; }
-        t[i] = c;
-    }
-    for (UInteger i = 256; i < 4096; i++) { t[i] = t[t[i - 256] & 255] ^ (t[i - 256] >> 8); }
-    Log(@"%u", [CRC of:b count:n tables:t size:4096]);
+    Data d = [Data dataWithBytes:b length:n]; Log(@"%u", [d CRC32C]);
     return 0;
 }
