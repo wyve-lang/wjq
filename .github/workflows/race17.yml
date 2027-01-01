@@ -23,10 +23,10 @@ jobs:
           mkdir gt; tar xf w.tar.xz; tar xf g.tar.gz -C gt; find gt -maxdepth 3 | head; chmod +x ic; mkdir -p ichor/build; cp ic ichor/build/ichor
           echo "GRACE=$(find "$PWD/gt" -name grace -type f | head -1)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
-        with: {repository: wyve-lang/wyve, path: dev, ref: d4230fd099f9bf5e9404d5417a893617f7000e42, fetch-depth: 0}
+        with: {repository: wyve-lang/wyve, path: dev, ref: 70c00987c2b3dbf66e66f441da21504be37d5258, fetch-depth: 0}
       - name: develop, built by the release
         run: |
-          W=$PWD/wyvec-linux-x86_64/wyvec; cd dev; git -c user.name=race -c user.email=race@localhost merge -q --no-edit dc12f65120cd28722dd41fb06a475c8a630b1205 && git log -1 --format=%H; mkdir -p build; "$W" run selfhost/scripts/build.wyv --release -- "$W" build/wyvec
+          W=$PWD/wyvec-linux-x86_64/wyvec; cd dev; git log -1 --format=%H; mkdir -p build; "$W" run selfhost/scripts/build.wyv --release -- "$W" build/wyvec
           echo "DEV=$PWD/build/wyvec" >> "$GITHUB_ENV"
       - shell: bash {0}
         run: |
