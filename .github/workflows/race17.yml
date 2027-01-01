@@ -5,7 +5,7 @@ jobs:
   race:
     strategy: {fail-fast: false, matrix: {machine: [1, 2, 3, 4, 5]}}
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -16,12 +16,18 @@ jobs:
         run: |
           grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
           get() { curl -sSfL --retry 3 -o "$2" "https://github.com/$1"; echo "$3  $2" | sha256sum -c --quiet; }
-          get wyve-lang/wyve/releases/download/v0.9.0/wyvec-linux-x86_64.tar.xz w.tar.xz 635026f19030bbd24c699946568470b79b18f5317414e2d6a73c3101c56f2ef6
+          get wyve-lang/wyve/releases/download/v0.9.1/wyvec-linux-x86_64.tar.xz w.tar.xz 87d48469e95a8d25dc6de709ac019c5d3aa72a7284cec16f1e949ed08996f884
           get egoist/grace/releases/download/v0.5.5/grace-v0.5.5-x86_64-unknown-linux-gnu.tar.gz g.tar.gz 3bb821767f9a0aeb017cc31cba698e38f94553c865229168cabab044d187a8c4
           get yetone/ichor/releases/download/v0.24.0/ichor-0.24.0-linux-x64 ic f4074453c3f7591be601fe46b36b55308c18a8b7abd00b2c92cc2565cbb8b920
           tar xf w.tar.xz
           mkdir gt; tar xf w.tar.xz; tar xf g.tar.gz -C gt; find gt -maxdepth 3 | head; chmod +x ic; mkdir -p ichor/build; cp ic ichor/build/ichor
           echo "GRACE=$(find "$PWD/gt" -name grace -type f | head -1)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: {repository: wyve-lang/wyve, path: dev, ref: d4230fd099f9bf5e9404d5417a893617f7000e42, fetch-depth: 0}
+      - name: develop, built by the release
+        run: |
+          W=$PWD/wyvec-linux-x86_64/wyvec; cd dev; git -c user.name=race -c user.email=race@localhost merge -q --no-edit dc12f65120cd28722dd41fb06a475c8a630b1205 && git log -1 --format=%H; mkdir -p build; "$W" run selfhost/scripts/build.wyv --release -- "$W" build/wyvec
+          echo "DEV=$PWD/build/wyvec" >> "$GITHUB_ENV"
       - shell: bash {0}
         run: |
           wyvec-linux-x86_64/wyvec --version; "$GRACE" --version || true; ichor/build/ichor --version || true
