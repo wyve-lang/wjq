@@ -596,6 +596,42 @@
     for (int i = 0; i < n; i++) { int d = (int)(self.cells[at + i].x - low), to = next[d]; next[d] = to + 1; order[to] = i; }
     return YES;
 }
+// The order of strings, or NO if not all of them are. Eight bytes of each go along with its place, those after what all of them begin with: most strings
+// differ there, and only where these are the same are the strings themselves looked at.
+- (BOOL)words:(Value)keys into:(MutableArray<int> *)order
+{
+    int n = keys.len, at = (int)keys.x;
+    for (int i = 0; i < n; i++) { if (self.cells[at + i].kind != VString) { return NO; } }
+    int first = (int)self.cells[at].x, same = self.cells[at].len;
+    for (int i = 1; i < n && same > 0; i++) {
+        Value v = self.cells[at + i]; int p = (int)v.x, k = 0; same = MIN(same, v.len);
+        while (k < same && self.bytes[first + k] == self.bytes[p + k]) { k += 1; }
+        same = k;
+    }
+    MutableArray<int> *other = [MutableArray arrayWithLength:(UInteger)n];
+    MutableArray<UInt64> *x = [MutableArray arrayWithLength:(UInteger)n], *y = [MutableArray arrayWithLength:(UInteger)n];
+    for (int i = 0; i < n; i++) {
+        Value v = self.cells[at + i]; int p = (int)v.x + same, many = MIN(v.len - same, 8); UInt64 head = 0;
+        for (int k = 0; k < many; k++) { head = head << 8 | (UInt64)self.bytes[p + k]; }
+        // a shorter one is filled with zeros behind it
+        x[i] = many == 0 ? 0 : head << (UInt64)(8 * (8 - many)); order[i] = i;
+    }
+    for (int width = 1; width < n; width *= 2) {
+        for (int lo = 0; lo < n; lo += 2 * width) {
+            int mid = MIN(lo + width, n), hi = MIN(lo + 2 * width, n), i = lo, j = mid;
+            for (int k = lo; k < hi; k++) {
+                BOOL left = j >= hi;
+                if (!left && i < mid) { left = x[i] < x[j]; if (x[i] == x[j]) { left = [self compareFlat:self.cells[at + order[i]] to:self.cells[at + order[j]]] <= 0; } }
+                int from = left ? i : j;
+                other[k] = order[from]; y[k] = x[from];
+                if (left) { i += 1; } else { j += 1; }
+            }
+        }
+        for (int i = 0; i < n; i++) { order[i] = other[i]; x[i] = y[i]; }
+        if (width > 536870912) { break; }
+    }
+    return YES;
+}
 - (MutableArray<int> *)order:(Value)keys
 {
     int n = keys.len, at = (int)keys.x;
@@ -612,6 +648,7 @@
     if (up) { return order; }
     if (down) { for (int i = 0; i < n; i++) { order[i] = n - 1 - i; } return order; }
     if (plain && n > 64 && [self spread:keys into:order]) { return order; }
+    if (!plain && [self words:keys into:order]) { return order; }
     if (plain) {
         // numbers go along with their places, so that nothing has to be looked up
         MutableArray<double> *x = [MutableArray arrayWithLength:(UInteger)n], *y = [MutableArray arrayWithLength:(UInteger)n];
