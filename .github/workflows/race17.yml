@@ -16,14 +16,14 @@ jobs:
         run: |
           grep -m1 'model name' /proc/cpuinfo; clang --version | head -1
           get() { curl -sSfL --retry 3 -o "$2" "https://github.com/$1"; echo "$3  $2" | sha256sum -c --quiet; }
-          get wyve-lang/wyve/releases/download/v0.9.3/wyvec-linux-x86_64.tar.xz w.tar.xz 4b7904f7a5ddf5f315d3f6897406465dd20fbba310d625f3e90b0d7bce9db9a6
+          get wyve-lang/wyve/releases/download/v0.9.4/wyvec-linux-x86_64.tar.xz w.tar.xz e29e1a1714f759ea57e3666ef77155bee15e842d9e3b9d4ddc4c3c9b5705545e
           get egoist/grace/releases/download/v0.5.5/grace-v0.5.5-x86_64-unknown-linux-gnu.tar.gz g.tar.gz 3bb821767f9a0aeb017cc31cba698e38f94553c865229168cabab044d187a8c4
           get yetone/ichor/releases/download/v0.24.0/ichor-0.24.0-linux-x64 ic f4074453c3f7591be601fe46b36b55308c18a8b7abd00b2c92cc2565cbb8b920
           tar xf w.tar.xz
           mkdir gt; tar xf w.tar.xz; tar xf g.tar.gz -C gt; find gt -maxdepth 3 | head; chmod +x ic; mkdir -p ichor/build; cp ic ichor/build/ichor
           echo "GRACE=$(find "$PWD/gt" -name grace -type f | head -1)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
-        with: {repository: wyve-lang/wyve, path: dev, ref: 876494c02fcd33fa6cd98ea7f77dd571c828cc92, fetch-depth: 0}
+        with: {repository: wyve-lang/wyve, path: dev, ref: c9ce122cb670b77d5afecc20ad93de4c28238f32, fetch-depth: 0}
       - name: develop, built by the release
         run: |
           W=$PWD/wyvec-linux-x86_64/wyvec; cd dev; git log -1 --format=%H; mkdir -p build; "$W" run selfhost/scripts/build.wyv --release -- "$W" build/wyvec
