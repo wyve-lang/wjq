@@ -68,6 +68,8 @@
 - (void)maskWanted
 {
     self.wantedMask = 0; [self.wantedKeys removeAllObjects];
+    // `Look` is told that there are 16 of these, whatever the filter is
+    if (self.shown.count != 16) { [self.shown removeAllObjects]; for (int i = 0; i < 16; i++) { [self.shown addObject:0]; } }
     for (int i = 0; i < 16; i++) { UInt64 key = 0xFFFFFFFF; if (i < (int)self.wanted.count) { Value w = self.wanted[i]; key = (UInt64)[Machine place:w] << 32 | (UInt64)w.len; } [self.wantedKeys addObject:key]; }
     for (Value w in self.wanted) { self.wantedMask |= (UInt64)1 << [Look bitOf:(UInteger)w.len first:w.len > 0 ? self.bytes[(int)w.x] : (Byte)'"']; }
 }
